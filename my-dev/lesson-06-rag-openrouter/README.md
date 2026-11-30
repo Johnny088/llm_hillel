@@ -1,37 +1,36 @@
-# Lesson 06 OpenRouter – starter
+# Lesson 06 – RAG-асистент на OpenRouter
 
-Цей starter містить завершену основу Lesson 05 OpenRouter та не містить нової RAG-реалізації. Спочатку створіть власну копію за [гайдом міграції](../dev-migration-guide.md), потім додавайте файли й поведінку за [roadmap](../roadmap-code-guide.md).
+Цей проєкт додає пошук у підготовленому індексі та відповіді з citations до успадкованого локального Lesson 05 Conversation Manager.
 
-## Побачити готовий результат
+## Мета
 
-З кореня репозиторію запустіть офлайн-перевірку готового рішення:
+Отримати grounded-відповідь із релевантного контексту або контрольовану відмову, якщо достатніх фрагментів немає.
 
-```powershell
-yarn eval:lesson06:openrouter:solution
-```
+## Що реалізовано
 
-Очікується `Result: 5/5`. Команда працює без `.env` і не звертається до OpenRouter. Див. [кореневий README](../README.md) для локального HTTP-сценарію.
+- `POST /api/agent/rag` приймає запит і повертає відповідь, citations та коротку retrieval summary.
+- Retriever використовує query encoder підготовленого навчального індексу, cosine similarity, threshold `0.65` і `TOP_K = 3`.
+- Якщо збігів немає, код повертає `no_relevant_context` без виклику Conversation Manager.
+- Для знайденого контексту модель отримує JSON із питанням і дозволеними chunks; citations перевіряються перед поверненням відповіді.
+- Якщо модель повідомляє про недостатність контексту, результат позначається `insufficient_context`.
 
-## Що вже готово
+## Локальний запуск і перевірка
 
-Канонічний starter містить ті самі 65 Git-відстежуваних шляхів, що й `lesson-05-memory-openrouter/solution/`. Вміст збігається побайтно, крім цього `starter/README.md`. Успадковані маршрути, Conversation Manager, memory, runtime, тести та evals уже працюють. У starter немає RAG schema, Retriever, RAG assistant, RAG tests, RAG eval runner чи готового індексу.
-
-## Що створюється під час роботи
-
-В папці candidate `my-dev/lesson-06-rag-openrouter/` потрібно додати наданий підготовлений індекс і код для query embeddings, cosine similarity, retrieval, відмови до виклику моделі та grounded відповіді. Grounding guard має приймати лише повний текст власного cited chunk, з нормалізацією пробілів і кінцевої пунктуації; citation label сама не доводить твердження. Потім RAG route підключається до успадкованого Conversation Manager. Нові unit/HTTP tests і п’ять RAG eval cases додаються явними кроками roadmap.
-
-Не копіюйте `solution/` до власної папки. Вона є еталоном для читання й окремих офлайн-перевірок.
-
-## Послідовність перевірки
-
-З кореня репозиторію звірте фізичну 66-файлову основу canonical starter:
+Перевірки використовують наданий детермінований індекс і не потребують provider credentials:
 
 ```powershell
-yarn verify:lesson06:openrouter:scaffolding
+yarn verify:my:lesson06:openrouter
+yarn check:my:lesson06:openrouter
 ```
 
-Спершу переконайтеся, що робоча папка створена з точного starter та всі 66 файлів звірені. Далі виконуйте кроки roadmap по одному. Фінальне завершення підтверджують `yarn verify:my:lesson06:openrouter` і `yarn check:my:lesson06:openrouter` з кореня репозиторію. Початковий starter сам по собі не доводить completion Lesson 06.
+Перша команда запускає completion gate саме для candidate. Друга додає перевірки форматування, lint, TypeScript і повторює completion gate. Перегляньте підсумкові active, failed, todo і skipped counts.
 
-## Фінальна студентська перевірка
+## Межі прикладу
 
-Після реалізації в `my-dev/` виконайте `yarn student:check 06 openrouter`: команда перевіряє код кандидата, тести, offline eval, typecheck, lint і форматування в ізольованому workspace.
+Індекс і threshold підібрані для навчального сценарію, не для production-навантаження. Offline тести не підтверджують доступність моделі або live-provider поведінку. Ingestion і зовнішня vector database не входять до реалізації.
+
+## Матеріали
+
+- [README практичного заняття](../../lesson-06-rag-openrouter/README.md)
+- [Гайд підготовки робочої папки](../../lesson-06-rag-openrouter/dev-migration-guide.md)
+- [Покроковий roadmap реалізації](../../lesson-06-rag-openrouter/roadmap-code-guide.md)

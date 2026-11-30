@@ -9,7 +9,13 @@ import { scoreLongTermMemoryCase, scoreMemoryCase, scoreMcpToolCase } from "./sc
 import { runExtractionEvaluation } from "./run-extraction.js";
 import { runLiveDemo } from "../src/demo.js";
 
-type EvaluationMode = "memory" | "mcp" | "extraction" | "all";
+import { pathToFileURL } from "node:url";
+import { preparedIndex, PreparedIndexQueryEmbedder } from "../data/prepared-index.js";
+import type { ConversationService } from "../src/services/conversation-manager.js";
+import { RagAssistant, REFUSAL_MESSAGE, Retriever } from "../src/services/rag-assistant.js";
+import { ragRefusalEvalCases } from "./refusal.eval.js";
+
+type EvaluationMode = "rag" | "memory" | "mcp" | "extraction" | "all";
 
 export function runMemoryEvaluation(): void {
   const observationsById = new Map(
@@ -88,11 +94,70 @@ export async function runRecordedMcpEvaluation(): Promise<void> {
   }
 }
 
+export interface RagRefusalEvalScore {
+  id: string;
+  passed: boolean;
+  modelCallCount: number;
+}
+
+export async function runRagRefusalEvals(): Promise<RagRefusalEvalScore[]> {
+  let managerCalls = 0;
+  const manager: ConversationService = {
+    send: async () => {
+      managerCalls += 1;
+      throw new Error("Code refusal не має викликати Conversation Manager.");
+    },
+    resetSession: () => false,
+  };
+  const assistant = new RagAssistant(
+    new Retriever(preparedIndex, new PreparedIndexQueryEmbedder()),
+    manager,
+  );
+  const scores: RagRefusalEvalScore[] = [];
+  for (const evalCase of ragRefusalEvalCases) {
+    const result = await assistant.answer({
+      mode: "session",
+      sessionId: `eval-${evalCase.id}`,
+      question: evalCase.input,
+    });
+    scores.push({
+      id: evalCase.id,
+      passed:
+        evalCase.shouldRefuse &&
+        result.status === "refused" &&
+        result.reason === "no_relevant_context" &&
+        result.text === REFUSAL_MESSAGE &&
+        result.metrics.modelCallCount === 0,
+      modelCallCount: result.metrics.modelCallCount,
+    });
+  }
+  if (managerCalls !== 0) throw new Error(`Manager викликано ${managerCalls} разів.`);
+  return scores;
+}
+
+export const runRefusalEvals = runRagRefusalEvals;
+
+async function runRagEvaluation(): Promise<void> {
+  const scores = await runRagRefusalEvals();
+  for (const score of scores) {
+    console.log(
+      `${score.passed ? "PASS" : "FAIL"} ${score.id} – model calls: ${score.modelCallCount}`,
+    );
+  }
+  const passed = scores.filter((score) => score.passed).length;
+  console.log(`Result: ${passed}/${scores.length}`);
+  if (passed !== scores.length) process.exitCode = 1;
+}
+
 function parseMode(arguments_: readonly string[]): EvaluationMode | undefined {
   const modeArguments = arguments_.filter((argument) => argument.startsWith("--mode="));
   if (modeArguments.length > 1) return undefined;
-  const mode = modeArguments[0]?.slice("--mode=".length) ?? "memory";
-  return mode === "memory" || mode === "mcp" || mode === "extraction" || mode === "all"
+  const mode = modeArguments[0]?.slice("--mode=".length) ?? "rag";
+  return mode === "rag" ||
+    mode === "memory" ||
+    mode === "mcp" ||
+    mode === "extraction" ||
+    mode === "all"
     ? mode
     : undefined;
 }
@@ -102,9 +167,14 @@ async function main(): Promise<void> {
   const mode = parseMode(args);
   const live = args.includes("--live");
   const explicitMode = args.some((argument) => argument.startsWith("--mode="));
-  if (!mode || (live && explicitMode && (mode === "all" || mode === "memory" || mode === "mcp"))) {
+  if (
+    !mode ||
+    (live &&
+      explicitMode &&
+      (mode === "all" || mode === "memory" || mode === "mcp" || mode === "rag"))
+  ) {
     console.error(
-      "Usage: run.ts [--mode=memory|mcp|extraction|all] [--live only with extraction or without --mode]",
+      "Usage: run.ts [--mode=rag|memory|mcp|extraction|all] [--live only with extraction or without --mode]",
     );
     process.exitCode = 2;
     return;
@@ -113,20 +183,25 @@ async function main(): Promise<void> {
     await runLiveDemo();
     return;
   }
-  if (mode === "memory") {
-    runMemoryEvaluation();
-    return;
-  }
-  if (mode === "extraction") {
-    await runExtractionEvaluation(live);
-    return;
-  }
-  if (mode === "mcp") {
-    await runRecordedMcpEvaluation();
-    return;
-  }
+  if (mode === "rag") return runRagEvaluation();
+  if (mode === "memory") return runMemoryEvaluation();
+  if (mode === "extraction") return runExtractionEvaluation(live);
+  if (mode === "mcp") return runRecordedMcpEvaluation();
   await runExtractionEvaluation(false);
   await runRecordedMcpEvaluation();
+  await runRagEvaluation();
 }
 
-void main();
+function isDirectExecution(): boolean {
+  const entrypoint = process.argv[1];
+  if (entrypoint === undefined) return false;
+  const moduleUrl = new URL(import.meta.url);
+  moduleUrl.search = "";
+  moduleUrl.hash = "";
+  return (
+    moduleUrl.href.toLocaleLowerCase("en-US") ===
+    pathToFileURL(entrypoint).href.toLocaleLowerCase("en-US")
+  );
+}
+
+if (isDirectExecution()) void main();
