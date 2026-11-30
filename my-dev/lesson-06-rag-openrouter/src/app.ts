@@ -433,40 +433,40 @@ export function createApp(dependencies: Lesson06OpenRouterAppDependencies): Expr
           .json(createApiError("SERVICE_UNAVAILABLE", "Conversation runtime не налаштовано."));
         return;
       }
-      app.post(
-        "/api/agent/rag",
-        async (
-          request: Request,
-          response: Response<RagRunResult | ApiErrorResponse>,
-        ): Promise<void> => {
-          const parsed = RagRequestSchema.safeParse(request.body);
-          if (!parsed.success) {
-            response.status(400).json(createApiError("INVALID_INPUT", "Невалідний RAG-запит."));
-            return;
-          }
-          if (!dependencies.ragAssistant) {
-            response
-              .status(503)
-              .json(createApiError("SERVICE_UNAVAILABLE", "RAG runtime не налаштовано."));
-            return;
-          }
-          try {
-            response.json(await dependencies.ragAssistant.answer(parsed.data));
-          } catch (error: unknown) {
-            console.error("[RAG Error]", {
-              errorName: error instanceof Error ? error.name : "UnknownError",
-            });
-            response
-              .status(502)
-              .json(createApiError("RAG_ERROR", "Не вдалося виконати grounded RAG-запит."));
-          }
-        },
-      );
-
       response.json({
         status: "success",
         reset: dependencies.conversationManager.resetSession(parsedRequest.data.sessionId),
       });
+    },
+  );
+
+  app.post(
+    "/api/agent/rag",
+    async (
+      request: Request,
+      response: Response<RagRunResult | ApiErrorResponse>,
+    ): Promise<void> => {
+      const parsed = RagRequestSchema.safeParse(request.body);
+      if (!parsed.success) {
+        response.status(400).json(createApiError("INVALID_INPUT", "Невалідний RAG-запит."));
+        return;
+      }
+      if (!dependencies.ragAssistant) {
+        response
+          .status(503)
+          .json(createApiError("SERVICE_UNAVAILABLE", "RAG runtime не налаштовано."));
+        return;
+      }
+      try {
+        response.json(await dependencies.ragAssistant.answer(parsed.data));
+      } catch (error: unknown) {
+        console.error("[RAG Error]", {
+          errorName: error instanceof Error ? error.name : "UnknownError",
+        });
+        response
+          .status(502)
+          .json(createApiError("RAG_ERROR", "Не вдалося виконати grounded RAG-запит."));
+      }
     },
   );
 
