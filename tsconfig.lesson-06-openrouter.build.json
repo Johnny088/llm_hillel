@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "sourceMap": true,
+    "rootDir": ".",
+    "outDir": "./dist/lesson-06-rag-openrouter"
+  },
+  "include": [
+    "lesson-06-rag-openrouter/solution/data/**/*.ts",
+    "lesson-06-rag-openrouter/solution/src/**/*.ts"
+  ],
+  "exclude": ["lesson-06-rag-openrouter/solution/tests/**/*.ts"]
+}

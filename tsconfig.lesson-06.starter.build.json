@@ -1,0 +1,23 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "sourceMap": true,
+    "rootDir": ".",
+    "outDir": "./dist/lesson-06-rag-starter"
+  },
+  "include": [
+    "lesson-03-function-calling/solution/src/**/*.ts",
+    "lesson-04-mcp-built-in-tools/solution/src/**/*.ts",
+    "lesson-05-memory/solution/src/**/*.ts",
+    "lesson-06-rag/data/**/*.ts",
+    "lesson-06-rag/starter/src/**/*.ts"
+  ],
+  "exclude": [
+    "lesson-03-function-calling/solution/tests/**/*.ts",
+    "lesson-04-mcp-built-in-tools/solution/tests/**/*.ts",
+    "lesson-05-memory/solution/tests/**/*.ts",
+    "lesson-06-rag/starter/tests/**/*.ts"
+  ]
+}
