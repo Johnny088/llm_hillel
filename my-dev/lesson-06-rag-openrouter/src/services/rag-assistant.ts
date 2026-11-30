@@ -319,3 +319,79 @@ function normalizeGroundingText(text: string): string {
     .replace(/\s+/gu, " ")
     .replace(/[.!?…]+$/u, "");
 }
+
+////////////////////////////////////////////////////// REPLACE BLOCK STEP 6 ///////////////////////////////////////////////
+
+export class RagAssistant implements RagService {
+  public constructor(
+    private readonly retriever: Retriever,
+    private readonly conversationManager: ConversationService,
+  ) {}
+
+  public async answer(request: RagRequest): Promise<RagRunResult> {
+    const retrieval = await this.retriever.retrieve(request.question);
+    const summary = createRetrievalSummary(retrieval);
+    if (retrieval.matches.length === 0) {
+      return {
+        status: "refused",
+        reason: "no_relevant_context",
+        mode: request.mode,
+        text: REFUSAL_MESSAGE,
+        citations: [],
+        retrieval: summary,
+        metrics: { embeddingCallCount: 1, modelCallCount: 0, toolCallCount: 0 },
+        ...(request.mode === "session"
+          ? { sessionId: request.sessionId }
+          : request.conversationId === undefined
+            ? {}
+            : { conversationId: request.conversationId }),
+      };
+    }
+
+    const citations = retrieval.matches.map((chunk, index): CitationMetadata => ({
+      label: `C${index + 1}`,
+      source: chunk.source,
+      chunkId: chunk.chunkId,
+      score: Number(chunk.score.toFixed(4)),
+    }));
+    const message = createGroundedMessage(request.question, retrieval.matches, citations);
+    const result = await this.conversationManager.send(toConversationRequest(request, message), {
+      instructions: RAG_INSTRUCTIONS,
+      enableUserFactTool: false,
+      includeUserFacts: false,
+      validateOutput: (text) => {
+        if (text !== REFUSAL_MESSAGE) validateGroundedAnswer(text, citations, retrieval.matches);
+      },
+    });
+
+    if (result.text === REFUSAL_MESSAGE) {
+      return {
+        status: "refused",
+        reason: "insufficient_context",
+        mode: request.mode,
+        text: REFUSAL_MESSAGE,
+        citations: [],
+        retrieval: summary,
+        metrics: {
+          embeddingCallCount: 1,
+          modelCallCount: result.metrics.modelCallCount,
+          toolCallCount: 0,
+        },
+        ...(request.mode === "session"
+          ? { sessionId: request.sessionId }
+          : result.mode === "conversation"
+            ? { conversationId: result.conversationId }
+            : request.conversationId === undefined
+              ? {}
+              : { conversationId: request.conversationId }),
+      };
+    }
+
+    return {
+      ...result,
+      citations: validateGroundedAnswer(result.text, citations, retrieval.matches),
+      retrieval: summary,
+      metrics: { ...result.metrics, embeddingCallCount: 1 },
+    };
+  }
+}
