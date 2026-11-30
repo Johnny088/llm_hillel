@@ -6,10 +6,12 @@ import type {
 import type { ConversationMessageRequest } from "../schemas/conversation-request.js";
 import type { ConversationRunResult, ConversationService } from "./conversation-manager.js";
 
+import type { RagRequest } from "../schemas/rag-request.js";
+
 // Тимчасовий локальний контракт до створення Zod schema на кроці 7.
-export type RagRequest =
-  | { mode: "session"; sessionId: string; question: string }
-  | { mode: "conversation"; conversationId?: string; question: string };
+// export type RagRequest =
+//   | { mode: "session"; sessionId: string; question: string }
+//   | { mode: "conversation"; conversationId?: string; question: string };
 
 export const TOP_K = 3;
 export const SIMILARITY_THRESHOLD = 0.65;

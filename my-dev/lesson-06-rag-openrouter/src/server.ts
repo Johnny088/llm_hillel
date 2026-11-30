@@ -7,6 +7,9 @@ import { createLesson04Runtime } from "./runtime.js";
 import { createLesson05Runtime } from "./runtime.js";
 import type { Lesson04Runtime, Lesson05OpenRouterRuntime } from "./runtime.js";
 
+import { preparedIndex, PreparedIndexQueryEmbedder } from "../data/prepared-index.js";
+import { RagAssistant, Retriever } from "./services/rag-assistant.js";
+
 export interface Lesson04ServerHandle {
   server: Server;
   close(): Promise<void>;
@@ -103,6 +106,25 @@ export function startLesson05Server(
   return startLesson04Server(environment, createRuntime);
 }
 
+export function startLesson06Server(
+  environment: Environment,
+  createRuntime: (
+    environment: Environment,
+  ) => Promise<Lesson05OpenRouterRuntime> = createLesson05Runtime,
+): Promise<Lesson05ServerHandle> {
+  return startLesson04Server(environment, async (runtimeEnvironment) => {
+    const runtime = await createRuntime(runtimeEnvironment);
+    const ragAssistant = new RagAssistant(
+      new Retriever(preparedIndex, new PreparedIndexQueryEmbedder()),
+      runtime.conversationManager,
+    );
+    return {
+      ...runtime,
+      dependencies: { ...runtime.dependencies, ragAssistant },
+    } as Lesson04Runtime;
+  });
+}
+
 async function closeHttpServer(server: Server): Promise<void> {
   if (!server.listening) {
     return;
@@ -123,15 +145,15 @@ async function closeHttpServer(server: Server): Promise<void> {
 async function main(): Promise<void> {
   loadRepositoryEnvFile();
   const environment = loadEnvironment(process.env);
-  const handle = await startLesson05Server(environment);
+  const handle = await startLesson06Server(environment);
 
   console.log(
-    `Document, Tool, MCP та Conversation (OpenRouter) API працює на http://localhost:${environment.PORT}`,
+    `Document, Tool, MCP, Memory та RAG (OpenRouter) API працює на http://localhost:${environment.PORT}`,
   );
 
   const shutdown = (): void => {
     void handle.close().catch((error: unknown) => {
-      console.error("Не вдалося коректно закрити Lesson 04 runtime.", {
+      console.error("Не вдалося коректно закрити Lesson 06 runtime.", {
         errorName: error instanceof Error ? error.name : "UnknownError",
       });
       process.exitCode = 1;
@@ -144,7 +166,14 @@ async function main(): Promise<void> {
 
 function isDirectExecution(): boolean {
   const entrypoint = process.argv[1];
-  return entrypoint !== undefined && import.meta.url === pathToFileURL(entrypoint).href;
+  if (entrypoint === undefined) return false;
+  const expectedUrl = pathToFileURL(entrypoint).href;
+  const moduleUrl = new URL(import.meta.url);
+  moduleUrl.search = "";
+  moduleUrl.hash = "";
+  return process.platform === "win32"
+    ? moduleUrl.href.toLocaleLowerCase("en-US") === expectedUrl.toLocaleLowerCase("en-US")
+    : moduleUrl.href === expectedUrl;
 }
 
 if (isDirectExecution()) {
