@@ -1,4 +1,18 @@
 import OpenAI from "openai";
+
+import { loadAgentModelConfiguration, type AgentModelConfiguration } from "./config/agent-model.js";
+import type { Lesson07OpenRouterAppDependencies } from "./app.js";
+
+import {
+  AgentLoop,
+  type AgentTraceEvent,
+  type OpenRouterModelTurnMetadata,
+  OpenRouterResponsesAgentModel,
+} from "./services/agent-loop.js";
+import { CourseKnowledgeTool } from "./tools/course-knowledge.js";
+import { preparedIndex, PreparedIndexQueryEmbedder } from "../data/prepared-index.js";
+import { RagAssistant, Retriever } from "./services/rag-assistant.js";
+
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Environment } from "./config/env.js";
@@ -45,6 +59,19 @@ export interface Lesson05OpenRouterRuntimeOptions extends Lesson04RuntimeOptions
   conversationHistoryPath?: string;
   maxHistoryTurns?: number;
 }
+
+export interface Lesson07OpenRouterRuntime extends Lesson04Runtime {
+  dependencies: Lesson07OpenRouterAppDependencies;
+  agentModelConfiguration: AgentModelConfiguration;
+}
+
+export interface Lesson07OpenRouterRuntimeOptions extends Lesson05OpenRouterRuntimeOptions {
+  trace?: (event: AgentTraceEvent) => void;
+  onModelTurn?: (metadata: OpenRouterModelTurnMetadata) => void;
+  agentModelConfiguration?: AgentModelConfiguration;
+}
+
+export type Lesson07OpenRouterEnvironment = Environment;
 
 export async function createLesson04Runtime(
   environment: Environment,
@@ -158,6 +185,58 @@ export async function createLesson05Runtime(
     };
   } catch (error: unknown) {
     await lesson04Runtime.close().catch(() => undefined);
+    throw error;
+  }
+}
+
+// ===============================================================================
+
+export async function createLesson07OpenRouterRuntime(
+  environment: Lesson07OpenRouterEnvironment,
+  options: Lesson07OpenRouterRuntimeOptions = {},
+): Promise<Lesson07OpenRouterRuntime> {
+  const {
+    trace,
+    onModelTurn,
+    agentModelConfiguration = loadAgentModelConfiguration({
+      OPENROUTER_MODEL: environment.OPENROUTER_MODEL,
+    }),
+    ...memoryOptions
+  } = options;
+  const lesson05Runtime = await createLesson05Runtime(environment, memoryOptions);
+
+  try {
+    const retriever = new Retriever(preparedIndex, new PreparedIndexQueryEmbedder());
+    const ragAssistant = new RagAssistant(retriever, lesson05Runtime.conversationManager);
+    const knowledgeTool = new CourseKnowledgeTool(retriever);
+    const modelClient = new OpenRouterResponsesAgentModel(
+      lesson05Runtime.openai,
+      {
+        modelName: agentModelConfiguration.model,
+        maxOutputTokens: environment.OPENROUTER_MAX_OUTPUT_TOKENS,
+        reasoningEffort: environment.OPENROUTER_REASONING_EFFORT,
+        ...(onModelTurn === undefined ? {} : { onTurn: onModelTurn }),
+      },
+      [knowledgeTool.definition],
+    );
+    const agentLoop = new AgentLoop(
+      modelClient,
+      [knowledgeTool],
+      trace === undefined ? {} : { trace },
+    );
+
+    return {
+      openai: lesson05Runtime.openai,
+      dependencies: {
+        ...lesson05Runtime.dependencies,
+        ragAssistant,
+        agentLoop,
+      },
+      agentModelConfiguration,
+      close: lesson05Runtime.close,
+    };
+  } catch (error) {
+    await lesson05Runtime.close();
     throw error;
   }
 }

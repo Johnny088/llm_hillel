@@ -20,6 +20,8 @@ import type {
 import { RagRequestSchema } from "./schemas/rag-request.js";
 import type { RagRunResult, RagService } from "./services/rag-assistant.js";
 
+import type { AgentLoopResult, AgentLoopService } from "./services/agent-loop.js";
+
 export interface AppDependencies {
   ai: DocumentAi;
   toolAgent?: ToolCallingAgent;
@@ -37,6 +39,10 @@ export interface Lesson05OpenRouterAppDependencies extends Lesson04AppDependenci
 
 export interface Lesson06OpenRouterAppDependencies extends Lesson05OpenRouterAppDependencies {
   ragAssistant?: RagService;
+}
+
+export interface Lesson07OpenRouterAppDependencies extends Lesson06OpenRouterAppDependencies {
+  agentLoop?: AgentLoopService;
 }
 
 export interface ExtractionApiResponse {
@@ -89,7 +95,7 @@ function describeStreamFailure(reason: string): { code: string; message: string 
   return { code: "RESPONSE_FAILED", message: "Не вдалося виконати генерацію." };
 }
 
-export function createApp(dependencies: Lesson06OpenRouterAppDependencies): Express {
+export function createApp(dependencies: Lesson07OpenRouterAppDependencies): Express {
   const app = express();
   const now = dependencies.now ?? (() => performance.now());
   const prices = dependencies.prices ?? MODEL_PRICES;
@@ -472,6 +478,71 @@ export function createApp(dependencies: Lesson06OpenRouterAppDependencies): Expr
         response
           .status(502)
           .json(createApiError("RAG_ERROR", "Не вдалося виконати grounded RAG-запит."));
+      }
+    },
+  );
+
+  app.post(
+    "/api/agent/loop",
+    async (
+      request: Request,
+      response: Response<AgentLoopResult | ApiErrorResponse>,
+    ): Promise<void> => {
+      const parsedRequest = AgentRequestSchema.safeParse(request.body);
+
+      if (!parsedRequest.success) {
+        response
+          .status(400)
+          .json(
+            createApiError(
+              "INVALID_INPUT",
+              "Невалідний запит Agent Loop.",
+              z.flattenError(parsedRequest.error),
+            ),
+          );
+        return;
+      }
+
+      if (!dependencies.agentLoop) {
+        response
+          .status(503)
+          .json(createApiError("SERVICE_UNAVAILABLE", "Agent Loop runtime не налаштовано."));
+        return;
+      }
+
+      const controller = new AbortController();
+      const abortRequest = (): void => controller.abort();
+      const abortDisconnectedResponse = (): void => {
+        if (!response.writableEnded) {
+          controller.abort();
+        }
+      };
+
+      request.once("aborted", abortRequest);
+      response.once("close", abortDisconnectedResponse);
+
+      try {
+        const result = await dependencies.agentLoop.run(
+          parsedRequest.data.message,
+          controller.signal,
+        );
+
+        if (!response.destroyed) {
+          response.json(result);
+        }
+      } catch (error: unknown) {
+        console.error("[Agent Loop Error]", {
+          errorName: error instanceof Error ? error.name : "UnknownError",
+        });
+
+        if (!response.destroyed) {
+          response
+            .status(502)
+            .json(createApiError("AGENT_LOOP_ERROR", "Не вдалося виконати Agent Loop."));
+        }
+      } finally {
+        request.off("aborted", abortRequest);
+        response.off("close", abortDisconnectedResponse);
       }
     },
   );
