@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "sourceMap": true,
+    "rootDir": ".",
+    "outDir": "./dist/lesson-07-agent-loop-openrouter"
+  },
+  "include": ["lesson-07-agent-loop-openrouter/solution/src/**/*.ts"],
+  "exclude": ["lesson-07-agent-loop-openrouter/solution/tests/**/*.ts"]
+}
