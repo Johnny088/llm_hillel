@@ -9,6 +9,9 @@ import { DocumentRequestSchema } from "./schemas/document-request.js";
 import type { Extraction } from "./schemas/extraction.js";
 import type { DocumentAi } from "./services/document-ai.js";
 import type { AgentRunResult, ToolCallingAgent } from "./services/tool-calling-agent.js";
+
+import type { ReportWorkflowResult, ReportWorkflowService } from "./services/report-workflow.js";
+
 import {
   ConversationMessageRequestSchema,
   ConversationResetRequestSchema,
@@ -42,6 +45,7 @@ export interface Lesson06OpenRouterAppDependencies extends Lesson05OpenRouterApp
 
 export interface Lesson07OpenRouterAppDependencies extends Lesson06OpenRouterAppDependencies {
   agentLoop?: AgentLoopService;
+  reportWorkflow?: ReportWorkflowService;
 }
 
 export interface ExtractionApiResponse {
@@ -538,6 +542,64 @@ export function createApp(dependencies: Lesson07OpenRouterAppDependencies): Expr
           response
             .status(502)
             .json(createApiError("AGENT_LOOP_ERROR", "Не вдалося виконати Agent Loop."));
+        }
+      } finally {
+        request.off("aborted", abortRequest);
+        response.off("close", abortDisconnectedResponse);
+      }
+    },
+  );
+
+  app.post(
+    "/api/workflow/report",
+    async (
+      request: Request,
+      response: Response<ReportWorkflowResult | ApiErrorResponse>,
+    ): Promise<void> => {
+      const parsedRequest = AgentRequestSchema.safeParse(request.body);
+
+      if (!parsedRequest.success) {
+        response
+          .status(400)
+          .json(
+            createApiError(
+              "INVALID_INPUT",
+              "Невалідний запит Report Workflow.",
+              z.flattenError(parsedRequest.error),
+            ),
+          );
+        return;
+      }
+
+      if (!dependencies.reportWorkflow) {
+        response
+          .status(503)
+          .json(createApiError("SERVICE_UNAVAILABLE", "Report Workflow runtime не налаштовано."));
+        return;
+      }
+
+      const controller = new AbortController();
+      const abortRequest = (): void => controller.abort();
+      const abortDisconnectedResponse = (): void => {
+        if (!response.writableEnded) controller.abort();
+      };
+      request.once("aborted", abortRequest);
+      response.once("close", abortDisconnectedResponse);
+
+      try {
+        const result = await dependencies.reportWorkflow.run(
+          parsedRequest.data.message,
+          controller.signal,
+        );
+        if (!response.destroyed) response.json(result);
+      } catch (error: unknown) {
+        console.error("[Report Workflow Error]", {
+          errorName: error instanceof Error ? error.name : "UnknownError",
+        });
+        if (!response.destroyed) {
+          response
+            .status(502)
+            .json(createApiError("REPORT_WORKFLOW_ERROR", "Не вдалося створити звіт."));
         }
       } finally {
         request.off("aborted", abortRequest);
