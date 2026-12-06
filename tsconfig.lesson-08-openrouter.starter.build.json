@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "sourceMap": true,
+    "rootDir": ".",
+    "outDir": "./dist/lesson-08-multi-agent-workflow-openrouter-starter"
+  },
+  "include": ["lesson-08-multi-agent-workflow-openrouter/starter/src/**/*.ts"],
+  "exclude": ["lesson-08-multi-agent-workflow-openrouter/starter/tests/**/*.ts"]
+}
