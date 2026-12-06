@@ -12,6 +12,9 @@ import {
   type Lesson07OpenRouterEnvironment,
   type Lesson07OpenRouterRuntime,
   type Lesson07OpenRouterRuntimeOptions,
+  createLesson08OpenRouterRuntime,
+  type Lesson08OpenRouterRuntime,
+  type Lesson08OpenRouterRuntimeOptions,
 } from "./runtime.js";
 import { loadAgentModelConfiguration } from "./config/agent-model.js";
 import { preparedIndex, PreparedIndexQueryEmbedder } from "../data/prepared-index.js";
@@ -24,6 +27,7 @@ export interface Lesson04ServerHandle {
 
 export type Lesson05ServerHandle = Lesson04ServerHandle;
 export type Lesson07ServerHandle = Lesson04ServerHandle;
+export type Lesson08ServerHandle = Lesson04ServerHandle;
 
 type RuntimeFactory = (environment: Environment) => Promise<Lesson04Runtime>;
 
@@ -162,6 +166,30 @@ export function startLesson07Server(
   );
 }
 
+type Lesson08RuntimeFactory = (
+  environment: Lesson07OpenRouterEnvironment,
+  options?: Lesson08OpenRouterRuntimeOptions,
+) => Promise<Lesson08OpenRouterRuntime>;
+
+export function startLesson08Server(
+  environment: Lesson07OpenRouterEnvironment,
+  createRuntime: Lesson08RuntimeFactory = createLesson08OpenRouterRuntime,
+  options: Lesson08OpenRouterRuntimeOptions = {},
+): Promise<Lesson08ServerHandle> {
+  const agentModelConfiguration =
+    options.agentModelConfiguration ??
+    loadAgentModelConfiguration({
+      OPENROUTER_MODEL: environment.OPENROUTER_MODEL,
+    });
+
+  return startLesson04Server(environment, (runtimeEnvironment) =>
+    createRuntime(runtimeEnvironment, {
+      ...options,
+      agentModelConfiguration,
+    }),
+  );
+}
+
 async function closeHttpServer(server: Server): Promise<void> {
   if (!server.listening) {
     return;
@@ -182,7 +210,7 @@ async function closeHttpServer(server: Server): Promise<void> {
 async function main(): Promise<void> {
   loadRepositoryEnvFile();
   const environment = loadEnvironment(process.env);
-  const handle = await startLesson07Server(environment, createLesson07OpenRouterRuntime, {
+  const handle = await startLesson08Server(environment, createLesson08OpenRouterRuntime, {
     agentModelConfiguration: loadAgentModelConfiguration(process.env),
     trace: (event) => {
       console.log(JSON.stringify(event));
@@ -190,7 +218,7 @@ async function main(): Promise<void> {
   });
 
   console.log(
-    `Document, Tool, MCP, Memory, RAG та Agent Loop (OpenRouter) API працює на http://localhost:${environment.PORT}`,
+    `Report Workflow, Document, Tool, MCP, Memory, RAG та Agent Loop (OpenRouter) API працює на http://localhost:${environment.PORT}`,
   );
 
   const shutdown = (): void => {

@@ -35,6 +35,14 @@ import { CourseKnowledgeTool } from "./tools/course-knowledge.js";
 import { preparedIndex, PreparedIndexQueryEmbedder } from "../data/prepared-index.js";
 import { RagAssistant, Retriever } from "./services/rag-assistant.js";
 
+import type { OpenRouterReportModelCallMetadata } from "./services/openrouter-report-workers.js";
+import {
+  OpenRouterResearchWorker,
+  OpenRouterReviewerWorker,
+  OpenRouterWriterWorker,
+} from "./services/openrouter-report-workers.js";
+import { ReportWorkflow } from "./services/report-workflow.js";
+
 export interface Lesson04Runtime {
   openai: OpenAI;
   dependencies: Lesson04AppDependencies;
@@ -232,6 +240,47 @@ export async function createLesson07OpenRouterRuntime(
     };
   } catch (error) {
     await lesson05Runtime.close();
+    throw error;
+  }
+}
+
+export interface Lesson08OpenRouterRuntime extends Omit<Lesson07OpenRouterRuntime, "dependencies"> {
+  dependencies: Lesson07OpenRouterAppDependencies;
+}
+
+export interface Lesson08OpenRouterRuntimeOptions extends Lesson07OpenRouterRuntimeOptions {
+  onReportModelCall?: (metadata: OpenRouterReportModelCallMetadata) => void;
+}
+
+export async function createLesson08OpenRouterRuntime(
+  environment: Lesson07OpenRouterEnvironment,
+  options: Lesson08OpenRouterRuntimeOptions = {},
+): Promise<Lesson08OpenRouterRuntime> {
+  const { onReportModelCall, ...lesson07Options } = options;
+  const lesson07Runtime = await createLesson07OpenRouterRuntime(environment, lesson07Options);
+
+  try {
+    const workerOptions = {
+      modelName: lesson07Runtime.agentModelConfiguration.model,
+      maxOutputTokens: environment.OPENROUTER_MAX_OUTPUT_TOKENS,
+      reasoningEffort: environment.OPENROUTER_REASONING_EFFORT,
+      ...(onReportModelCall === undefined ? {} : { onModelCall: onReportModelCall }),
+    };
+    const reportWorkflow = new ReportWorkflow(
+      new OpenRouterResearchWorker(lesson07Runtime.openai, workerOptions),
+      new OpenRouterWriterWorker(lesson07Runtime.openai, workerOptions),
+      new OpenRouterReviewerWorker(lesson07Runtime.openai, workerOptions),
+    );
+
+    return {
+      ...lesson07Runtime,
+      dependencies: {
+        ...lesson07Runtime.dependencies,
+        reportWorkflow,
+      },
+    };
+  } catch (error: unknown) {
+    await lesson07Runtime.close().catch(() => undefined);
     throw error;
   }
 }
