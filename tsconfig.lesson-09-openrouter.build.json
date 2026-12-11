@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "sourceMap": true,
+    "rootDir": ".",
+    "outDir": "./dist/lesson-09-openai-agents-sdk-openrouter"
+  },
+  "include": [
+    "lesson-08-multi-agent-workflow-openrouter/solution/src/**/*.ts",
+    "lesson-09-openai-agents-sdk-openrouter/solution/src/**/*.ts"
+  ],
+  "exclude": [
+    "lesson-08-multi-agent-workflow-openrouter/solution/tests/**/*.ts",
+    "lesson-09-openai-agents-sdk-openrouter/solution/tests/**/*.ts"
+  ]
+}

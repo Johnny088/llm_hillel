@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true
+  },
+  "include": ["my-dev/lesson-09-openai-agents-sdk-openrouter/**/*.ts"]
+}

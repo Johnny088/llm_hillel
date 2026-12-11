@@ -1,0 +1,29 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "sourceMap": true,
+    "rootDir": ".",
+    "outDir": "./dist/lesson-09-openai-agents-sdk"
+  },
+  "include": [
+    "lesson-03-function-calling/solution/src/**/*.ts",
+    "lesson-04-mcp-built-in-tools/solution/src/**/*.ts",
+    "lesson-05-memory/solution/src/**/*.ts",
+    "lesson-06-rag/data/**/*.ts",
+    "lesson-06-rag/solution/src/**/*.ts",
+    "lesson-07-agent-loop/solution/src/**/*.ts",
+    "lesson-08-multi-agent-workflow/solution/src/**/*.ts",
+    "lesson-09-openai-agents-sdk/solution/src/**/*.ts"
+  ],
+  "exclude": [
+    "lesson-03-function-calling/solution/tests/**/*.ts",
+    "lesson-04-mcp-built-in-tools/solution/tests/**/*.ts",
+    "lesson-05-memory/solution/tests/**/*.ts",
+    "lesson-06-rag/solution/tests/**/*.ts",
+    "lesson-07-agent-loop/solution/tests/**/*.ts",
+    "lesson-08-multi-agent-workflow/solution/tests/**/*.ts",
+    "lesson-09-openai-agents-sdk/solution/tests/**/*.ts"
+  ]
+}
