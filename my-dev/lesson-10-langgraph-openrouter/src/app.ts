@@ -1,5 +1,7 @@
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import { InputGuardrailTripwireTriggered } from "@openai/agents";
+import { GraphRecursionError } from "@langchain/langgraph";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { calculateCost, MODEL_PRICES, type ModelPricing } from "./config/pricing.js";
 import { createApiError, DocumentAiError, type ApiErrorResponse } from "./lib/errors.js";
@@ -30,6 +32,12 @@ import {
   type ReportAgentService,
   type ReportAgentTurn,
 } from "./services/agents-sdk-report.js";
+import {
+  ContentReviewThreadNotFoundError,
+  DEFAULT_RECURSION_LIMIT,
+  type ContentReviewRun,
+  type ContentReviewWorkflow,
+} from "./services/content-review-graph.js";
 
 const reportAgentRequestSchema = z.object({
   message: z.string().trim().min(1).max(2_000),
@@ -43,6 +51,22 @@ const reportAgentRequestSchema = z.object({
 
 const approvalDecisionSchema = z.object({
   approved: z.boolean(),
+});
+
+const contentReviewStartSchema = z.object({
+  topic: z.string().trim().min(1).max(500),
+  maxAttempts: z.number().int().min(1).max(10).default(2),
+  threadId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .regex(/^[A-Za-z0-9_-]+$/)
+    .optional(),
+});
+
+const contentReviewDecisionSchema = z.object({
+  shouldRetry: z.boolean(),
 });
 
 export interface AppDependencies {
@@ -71,6 +95,10 @@ export interface Lesson07OpenRouterAppDependencies extends Lesson06OpenRouterApp
 
 export interface Lesson09OpenRouterAppDependencies extends Lesson07OpenRouterAppDependencies {
   reportAgent?: ReportAgentService;
+}
+
+export interface Lesson10OpenRouterAppDependencies extends Lesson09OpenRouterAppDependencies {
+  contentReview?: ContentReviewWorkflow;
 }
 
 export interface ExtractionApiResponse {
@@ -123,7 +151,7 @@ function describeStreamFailure(reason: string): { code: string; message: string 
   return { code: "RESPONSE_FAILED", message: "Не вдалося виконати генерацію." };
 }
 
-export function createApp(dependencies: Lesson09OpenRouterAppDependencies): Express {
+export function createApp(dependencies: Lesson10OpenRouterAppDependencies): Express {
   const app = express();
   const now = dependencies.now ?? (() => performance.now());
   const prices = dependencies.prices ?? MODEL_PRICES;
@@ -717,6 +745,83 @@ export function createApp(dependencies: Lesson09OpenRouterAppDependencies): Expr
     },
   );
 
+  app.post(
+    "/api/workflows/content-review",
+    async (request: Request, response: Response<ContentReviewRun | ApiErrorResponse>) => {
+      const parsed = contentReviewStartSchema.safeParse(request.body);
+      if (!parsed.success) {
+        response
+          .status(400)
+          .json(createApiError("INVALID_INPUT", "Невалідний запит Content Review workflow."));
+        return;
+      }
+      if (dependencies.contentReview === undefined) {
+        response
+          .status(503)
+          .json(createApiError("SERVICE_UNAVAILABLE", "LangGraph runtime не налаштовано."));
+        return;
+      }
+
+      const threadId = parsed.data.threadId ?? randomUUID();
+      const abortScope = createRequestAbortScope(request, response);
+      try {
+        const result = await dependencies.contentReview.start(
+          { topic: parsed.data.topic, maxAttempts: parsed.data.maxAttempts },
+          { threadId, recursionLimit: DEFAULT_RECURSION_LIMIT, signal: abortScope.signal },
+        );
+        if (!response.destroyed) {
+          response.status(result.status === "approval_required" ? 202 : 200).json(result);
+        }
+      } catch (error: unknown) {
+        sendContentReviewError(response, error);
+      } finally {
+        abortScope.detach();
+      }
+    },
+  );
+
+  app.post(
+    "/api/workflows/content-review/:threadId/decision",
+    async (request: Request, response: Response<ContentReviewRun | ApiErrorResponse>) => {
+      const parsedDecision = contentReviewDecisionSchema.safeParse(request.body);
+      const parsedThreadId = z
+        .string()
+        .trim()
+        .min(1)
+        .max(80)
+        .regex(/^[A-Za-z0-9_-]+$/)
+        .safeParse(request.params.threadId);
+      if (!parsedDecision.success || !parsedThreadId.success) {
+        response
+          .status(400)
+          .json(createApiError("INVALID_INPUT", "Невалідне рішення Content Review workflow."));
+        return;
+      }
+      if (dependencies.contentReview === undefined) {
+        response
+          .status(503)
+          .json(createApiError("SERVICE_UNAVAILABLE", "LangGraph runtime не налаштовано."));
+        return;
+      }
+
+      const abortScope = createRequestAbortScope(request, response);
+      try {
+        const result = await dependencies.contentReview.resume(parsedDecision.data.shouldRetry, {
+          threadId: parsedThreadId.data,
+          recursionLimit: DEFAULT_RECURSION_LIMIT,
+          signal: abortScope.signal,
+        });
+        if (!response.destroyed) {
+          response.status(result.status === "approval_required" ? 202 : 200).json(result);
+        }
+      } catch (error: unknown) {
+        sendContentReviewError(response, error);
+      } finally {
+        abortScope.detach();
+      }
+    },
+  );
+
   app.use(
     (
       error: unknown,
@@ -795,4 +900,45 @@ function sendAgentError(
       .status(502)
       .json(createApiError("AGENTS_SDK_ERROR", "Не вдалося виконати Agents SDK workflow."));
   }
+}
+
+function sendContentReviewError(
+  response: Response<ContentReviewRun | ApiErrorResponse>,
+  error: unknown,
+): void {
+  if (response.destroyed) return;
+  console.error("[LangGraph Content Review Error]", {
+    errorName: error instanceof Error ? error.name : "UnknownError",
+  });
+  if (error instanceof ContentReviewThreadNotFoundError) {
+    response.status(404).json(createApiError("THREAD_NOT_FOUND", error.message));
+  } else if (error instanceof GraphRecursionError) {
+    response
+      .status(422)
+      .json(createApiError("GRAPH_RECURSION_LIMIT", "LangGraph перевищив recursionLimit."));
+  } else {
+    response
+      .status(502)
+      .json(createApiError("LANGGRAPH_ERROR", "Не вдалося виконати Content Review workflow."));
+  }
+}
+
+function createRequestAbortScope(
+  request: Request,
+  response: Response,
+): { signal: AbortSignal; detach: () => void } {
+  const controller = new AbortController();
+  const abortRequest = (): void => controller.abort();
+  const abortDisconnectedResponse = (): void => {
+    if (!response.writableEnded) controller.abort();
+  };
+  request.once("aborted", abortRequest);
+  response.once("close", abortDisconnectedResponse);
+  return {
+    signal: controller.signal,
+    detach: () => {
+      request.off("aborted", abortRequest);
+      response.off("close", abortDisconnectedResponse);
+    },
+  };
 }
