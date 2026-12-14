@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "sourceMap": true,
+    "rootDir": ".",
+    "outDir": "./dist/lesson-10-langgraph-openrouter"
+  },
+  "include": [
+    "lesson-10-langgraph-openrouter/solution/src/**/*.ts",
+    "lesson-10-langgraph-openrouter/solution/scripts/**/*.ts"
+  ],
+  "exclude": ["lesson-10-langgraph-openrouter/solution/tests/**/*.ts"]
+}
