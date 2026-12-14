@@ -43,6 +43,10 @@ import {
 } from "./services/openrouter-report-workers.js";
 import { ReportWorkflow } from "./services/report-workflow.js";
 import { AgentsSdkReportService, type ReportAgentService } from "./services/agents-sdk-report.js";
+import { DEFAULT_OPENROUTER_MODEL } from "./config/openrouter.js";
+import type { Lesson10OpenRouterAppDependencies } from "./app.js";
+import { ContentReviewService } from "./services/content-review-graph.js";
+import { OpenRouterDraftGenerator } from "./services/openrouter-draft-generator.js";
 
 export const REPORT_MODEL_SOURCE = "INHERITED_FROM_PREVIOUS_OPENROUTER" as const;
 
@@ -332,6 +336,41 @@ export async function createLesson09OpenRouterRuntime(
     };
   } catch (error) {
     await lesson08Runtime.close();
+    throw error;
+  }
+}
+
+export interface Lesson10OpenRouterRuntime extends Omit<Lesson09OpenRouterRuntime, "dependencies"> {
+  dependencies: Lesson10OpenRouterAppDependencies;
+}
+
+export type Lesson10OpenRouterRuntimeOptions = Lesson08OpenRouterRuntimeOptions;
+
+export async function createLesson10OpenRouterRuntime(
+  environment: Environment,
+  options: Lesson10OpenRouterRuntimeOptions = {},
+): Promise<Lesson10OpenRouterRuntime> {
+  const inheritedRuntime = await createLesson09OpenRouterRuntime(environment, options);
+
+  try {
+    const model = environment.OPENROUTER_MODEL ?? DEFAULT_OPENROUTER_MODEL;
+    const contentReview = new ContentReviewService({
+      generator: new OpenRouterDraftGenerator(inheritedRuntime.openai, {
+        modelName: model,
+        maxOutputTokens: environment.OPENROUTER_MAX_OUTPUT_TOKENS,
+        reasoningEffort: environment.OPENROUTER_REASONING_EFFORT,
+      }),
+    });
+
+    return {
+      ...inheritedRuntime,
+      dependencies: {
+        ...inheritedRuntime.dependencies,
+        contentReview,
+      },
+    };
+  } catch (error) {
+    await inheritedRuntime.close();
     throw error;
   }
 }
