@@ -1,38 +1,256 @@
-# Lesson 11 – starter
+# Lesson 11 OpenRouter — Evals та Observability
 
-Це незавершена студентська версія. Вона містить готову 131-файлову основу Lesson 10 OpenRouter. Нових eval-файлів тут ще немає: студент створює 26-файлову дельту поверх основи. Graph, Content Review service, routes, generator і `resolveModel` вже належать успадкованому фундаменту.
+Студентська робоча копія Lesson 11. Поверх успадкованого Content Review
+workflow з Lesson 10 додано eval-шар: типізований dataset, adapter до
+справжнього `ContentReviewService`, deterministic graders, LLM-as-a-Judge,
+окремі agent/judge спостереження та порівняння профілів `fast` і `main`.
 
-Package-команди запускаються з кореня практичного репозиторію, де лежить `package.json`. Окремий сервер для eval-практики не стартує: runner викликає service в тому самому процесі.
+## Паспорт роботи
 
-## Результат роботи
+| Поле                   | Значення                                                                                                                  |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Заняття                | Lesson 11 — Evals та Observability                                                                                        |
+| Трек                   | OpenRouter                                                                                                                |
+| STUDENT_BRANCH         | `lesson-11-evals-observability-openrouter`                                                                                |
+| Джерело                | `lesson-11-evals-observability-openrouter/starter/`                                                                       |
+| WORKSPACE              | `my-dev/lesson-11-evals-observability-openrouter/`                                                                        |
+| BASE_REF               | `origin/lesson-11-evals-observability-openrouter`                                                                         |
+| BASE_SHA               | `040027f72a3abee57ccf23a52fad1c891cf254c4` (`lesson11 init`)                                                              |
+| Стан Git на 2026-12-18 | 26 нових файлів дельти (15 файлів реалізації/eval/scripts і 11 тестів) ще не додані в Git; README оновлено поверх starter |
 
-Потрібно завершити adapter, deterministic graders, judge зі структурованою відповіддю, observability та fast/main comparison. Після завершення той самий dataset і rubric мають проходити через обидва фактичні model/routing профілі. Звіт показує `passed`, `failed`, `errored`, latency, usage, cache observations і cost або `unavailable`.
+Усі команди нижче запускаються з кореня fork, де лежить `package.json`. Папка
+`my-dev/lesson-11-evals-observability-openrouter/` не є автономним проєктом:
+вона використовує кореневі залежності, `tsconfig.lesson-11.my-openrouter.json`
+та допоміжні скрипти репозиторію.
 
-Початковий canonical scaffolding verifier перевіряє лише незавершений шаблон. Він не доводить виконання завдання. Student completion gate має підтвердити повну активну реалізацію; самостійне видалення TODO не проходить критерій.
+## Документація заняття
 
-## Порядок виконання
+- [README заняття](../../lesson-11-evals-observability-openrouter/README.md)
+- [Домашнє завдання](../../lesson-11-evals-observability-openrouter/homework.md)
+- [Маршрут студента](../../lesson-11-evals-observability-openrouter/student-guide.md)
+- [Гайд starter](../../lesson-11-evals-observability-openrouter/starter-code-guide.md)
+- [Roadmap реалізації](../../lesson-11-evals-observability-openrouter/roadmap-code-guide.md)
+- [Гайд міграції](../../lesson-11-evals-observability-openrouter/dev-migration-guide.md)
 
-1. Запустити canonical scaffolding verifier і записати початкові active/TODO counts.
-2. Реалізувати adapter, що викликає готовий Content Review service та підтримує resume після Human-in-the-loop рішення.
-3. Додати deterministic checks до звернення judge. Розділити неякісний результат (`failed`) і технічний збій (`errored`).
-4. Перевіряти judge output через Zod та rubric constraints.
-5. Збирати окремі agent/judge спостереження й не підставляти нулі замість відсутніх метрик.
-6. Порівнювати fast/main за однаковим dataset fingerprint та фіксувати фактичні model/routing parameters.
-7. Пройти completion gate та offline eval.
+## Що зроблено
 
-Явно передавайте режим grader-у. Для `retry-limit-generic-course-promo` збережіть точне offline очікування двох невдалих спроб і `retry_limit_reached`. Для live того самого кейсу дозвольте схвалення з першої або другої спроби лише зі знижкою та назвою TypeStart; решта 11 cases використовують попередні очікування. Dataset лишається з 12 cases, threshold – 70%, а offline fixtures з двома невдалими чернетками не змінюються.
+Успадковані граф, `ContentReviewService`, HTTP-маршрути, генератор і
+`resolveModel` не переписувалися. Нова дельта додає:
 
-```bash
-yarn check:lesson11:openrouter:starter
-yarn verify:lesson11:openrouter:completion lesson-11-evals-observability-openrouter/starter
+- **Dataset** — `evals/observability-cases.ts`: 12 runtime-валідованих кейсів
+  з унікальними ID, 4 rubric-кейси та 2 негативні Human-in-the-loop сценарії.
+- **Adapter** — `src/agent-adapter.ts`: викликає успадкований
+  `ContentReviewService`, сам проходить `start`/`resume` за
+  `humanDecisions`, рахує виклики генератора та agent latency.
+- **Deterministic graders** — `src/graders.ts`: перевіряють outcome, діапазон
+  спроб, `hasDiscount`, кількість викликів генератора, спожиті рішення й
+  обов'язкові/заборонені фрагменти чернетки.
+- **LLM-as-a-Judge** — `src/judge.ts`: `OpenRouterQualityJudge` зі
+  структурованим JSON-виводом і Zod-валідацією; викликається лише для
+  rubric-кейсів після успішної deterministic перевірки.
+- **Evaluator** — `src/evaluator.ts`: статуси `passed` / `failed` / `errored`,
+  окремі agent і judge метрики, fingerprint dataset, success-rate gate і
+  бюджет.
+- **Observability** — `src/observed-openrouter-client.ts`,
+  `src/model-observation.ts`, `src/pricing.ts`, `src/report.ts`: обгортка
+  Responses API, збір usage/cache/model/latency і порівняльний звіт.
+- **Offline fixtures і runner** — `src/offline-fixtures.ts`,
+  `evals/run-observability.ts`: відтворюваний offline прогін для `fast` і
+  `main` без мережі.
+- **Допоміжні скрипти** — `scripts/run-live-demo.ts` (один rubric-кейс через
+  live OpenRouter) і `scripts/verify-openrouter-catalog.ts` (перевірка
+  публічних метаданих моделі; потребує мережі).
+- **Тести** — 11 нових тестових файлів; разом з успадкованими тестами Lesson 10
+  кандидатна копія містить 447 тестів.
+
+### Dataset і режим оцінювання
+
+Схема `contentReviewEvalCaseSchema` перевіряє ID, тему, `maxAttempts`,
+`humanDecisions`, `expected`, optional `liveExpected`, optional
+`qualityRubric` і tags. Окремо перевіряються узгодженість очікувань з
+`humanDecisions` та `maxAttempts`, унікальність ID і критеріїв rubric.
+
+Кейс `retry-limit-generic-course-promo` має додаткове поле `liveExpected`:
+
+- **offline** очікує дві невдалі спроби та `retry_limit_reached` без знижки,
+  з назвою TypeStart в обох чернетках;
+- **live** допускає `approved` з першої або другої спроби лише за наявності
+  знижки й назви TypeStart.
+
+Режим (`live` або `offline-fixture`) передається grader явно. Інші 11 кейсів
+використовують звичайне `expected`. Поріг success rate — 70%.
+
+### Порядок обробки кейсу
+
+```text
+dataset case
+  │
+  ▼
+ContentReviewEvalAdapter ──► успадкований ContentReviewService
+  │                           start → (resume за humanDecisions)
+  ▼
+deterministic grader ──► failed (порушення очікувань)
+  │
+  ├─ немає qualityRubric ──► passed / failed
+  │
+  └─ qualityRubric ──► OpenRouterQualityJudge ──► passed / failed
+                                                   або errored (технічний збій)
 ```
 
-Студент створює копію командою `yarn student:init 11 openrouter` і додає дельту лише в `my-dev/lesson-11-evals-observability-openrouter/`. Успадковані тести можуть бути зеленими до реалізації нової теми, тому після роботи потрібен `yarn student:check 11 openrouter`. Внутрішній [гайд переходу викладача](../dev-migration-guide.md) не описує студентський маршрут.
+`failed` означає невиконаний критерій або відмову rubric. `errored` означає
+виняток виконання чи валідації судді. Judge не викликається, якщо
+deterministic перевірка вже провалилася.
 
-Для повних файлів і перевірок див. [roadmap-code-guide.md](../roadmap-code-guide.md). Результат готової реалізації можна порівняти з [solution](../solution/README.md).
+### Observability, cache і cost
 
-Успадкований Report Workflow eval зберігає шість поведінкових сценаріїв: схвалення одразу, після однієї та двох revisions, зупинку після третього `revise`, помилку Reviewer та невалідне рішення Reviewer. Основний набір із шести сценаріїв має щонайменше п’ять різних непорожніх тем після обрізання крайніх пробілів. Вимога про різноманітність тем стосується стандартного набору; перевірка одного окремого кейсу не замінює повний eval. Тема з `case.topic` передається до кожного фактичного виклику Worker, а результат повертає її обрізаний варіант як `result.topic`.
+`createObservedOpenRouterClient` обгортає `responses.create` та фіксує для
+кожного виклику `kind` (`agent` або `judge`), requested/resolved model,
+`serviceTier`, usage, provider-reported cost і latency. Відсутні поля стають
+`null`/`unavailable`, а не нулями; явний нуль зберігається як виміряний нуль.
 
-Успішний кейс звіряє фактичні спроби Worker, повні чернетки та фінальний відрендерений текст із незалежним очікуваним значенням. `inputTokens`, `outputTokens` і `totalTokens` мають бути цілими невід’ємними числами. Кожне поле окремо дорівнює сумі usage двох Researcher і реально виконаних викликів Writer та Reviewer; `totalTokens` додатково дорівнює сумі input та output. Невикористаний хвостовий draft не рахується.
+- `inputTokens`, `outputTokens`, `totalTokens` агрегуються лише за повного
+  usage кожного очікуваного виклику.
+- `cachedTokens` і `cacheWriteTokens` обчислюються незалежно: відсутність
+  cache-write не приховує відомий cache-read.
+- `cacheHitRate` дорівнює `cachedTokens / inputTokens`, якщо обидва відомі.
+- Provider-reported cost використовується як фактичне значення. Оцінка за
+  тарифною таблицею можлива лише за повного usage, відомого pricing,
+  `serviceTier: "default"` і повної кількості спостережень; вона позначається
+  як estimate.
+- В offline-режимі usage, cache і cost позначаються `unavailable`; причина —
+  `OFFLINE_FIXTURE_HAS_NO_PROVIDER_USAGE`. Latency при цьому вимірюється
+  локально для scripted-виконання.
 
-Кейс відхиляє правильний total із неправильним поділом input/output, узгоджену завищену трійку або пропущений Reviewer usage. Error cases перевіряють спостережені виклики та помилку без вигаданих метрик успішного звіту. Recorded fixtures підтверджують локальний контракт, а не live-поведінку провайдера.
+### Judge
+
+`OpenRouterQualityJudge` надсилає rubric і чернетку як дані, а не інструкції,
+та вимагає Structured Output за strict JSON schema. Відповідь проходить дві
+Zod-схеми: wire-схему (`score`, `summary`, `failedCriteria`) і підсумкову
+результативну схему з локально обчисленим `passed`.
+
+- `score` — ціле 1–5; `passed = score >= passThreshold`.
+- Для пройденої rubric `failedCriteria` має бути порожнім.
+- Для непройденої rubric `failedCriteria` має містити хоча б один точний
+  критерій із rubric; сторонні критерії відхиляються.
+- Статуси `failed`, `incomplete`, refusal, порожня чи не-JSON відповідь
+  перетворюються на `JudgeResultValidationError`.
+- Маршрутизація судді фіксована: `provider.sort = "price"` і
+  `prompt_cache_key = "lesson-11-judge-v1"`.
+
+### Fast/main comparison
+
+`resolveEvaluationModels` використовує успадкований локальний `resolveModel`:
+
+| Профіль | `provider.sort` | `prompt_cache_key`  |
+| ------- | --------------- | ------------------- |
+| `fast`  | `throughput`    | `lesson-11-fast-v1` |
+| `main`  | `price`         | `lesson-11-main-v1` |
+
+Обидва профілі запускаються на тому самому dataset fingerprint
+(`63b185f2435dfba2`) і rubric. Звіт містить фактичні requested/resolved
+model, `provider.sort`, boolean наявності cache key та повний SHA-256
+fingerprint ключа; значення ключа не друкується. Відсутній/порожній ключ
+позначається `unavailable`. Sticky routing ізолює профілі, але cache hit не
+гарантується.
+
+## Команди
+
+Локальні offline перевірки:
+
+```bash
+yarn typecheck:my:lesson11:openrouter
+yarn lint:my:lesson11:openrouter
+yarn format:check:my:lesson11:openrouter
+yarn student:test 11 openrouter
+yarn student:eval 11 openrouter
+yarn student:check 11 openrouter
+```
+
+Окремий offline запуск observability runner:
+
+```bash
+node scripts/run-tsx-entrypoint.mjs \
+  my-dev/lesson-11-evals-observability-openrouter/evals/run-observability.ts --offline
+```
+
+Практика Lesson 11 не потребує окремого HTTP server: eval runner викликає
+workflow у тому самому процесі. Успадкований server Lesson 10 залишається без
+нових маршрутів.
+
+Необов'язкові live-команди (потребують `OPENROUTER_API_KEY` у кореневому
+`.env`, мережі та можуть мати ненульову вартість):
+
+```bash
+node scripts/run-tsx-entrypoint.mjs \
+  my-dev/lesson-11-evals-observability-openrouter/evals/run-observability.ts --live
+
+node scripts/run-tsx-entrypoint.mjs \
+  my-dev/lesson-11-evals-observability-openrouter/scripts/run-live-demo.ts
+
+node scripts/run-tsx-entrypoint.mjs \
+  my-dev/lesson-11-evals-observability-openrouter/scripts/verify-openrouter-catalog.ts
+```
+
+## Результати перевірок
+
+Станом на 2026-12-18:
+
+| Перевірка                                  | Результат                                                                                                                                          |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `yarn typecheck:my:lesson11:openrouter`    | PASS                                                                                                                                               |
+| `yarn lint:my:lesson11:openrouter`         | PASS                                                                                                                                               |
+| `yarn format:check:my:lesson11:openrouter` | PASS                                                                                                                                               |
+| `yarn student:test 11 openrouter`          | PASS: 447 passed, 0 failed, 0 todo, 0 skipped                                                                                                      |
+| Offline observability runner               | PASS: exit 0; `fast` і `main` — 12/12 passed, 0 failed, 0 errored, 100%; fingerprint `63b185f2435dfba2`; offline tokens/cache/cost — `unavailable` |
+| `yarn student:eval 11 openrouter`          | PASS: observability offline для обох профілів та успадковані eval-набори                                                                           |
+| `yarn student:check 11 openrouter`         | **FAIL**: completion gate повертає 1 blocker нижче; кандидатні тести 447/447 при цьому пройшли                                                     |
+| Live runner / live demo                    | NOT RUN: не запускалися в цій сесії; потрібні ключ і мережа                                                                                        |
+| OpenRouter catalog verification            | NOT RUN: потребує мережевого запиту до OpenRouter                                                                                                  |
+
+### Блокер `student:check`
+
+`yarn student:check 11 openrouter` зупиняється на completion gate з єдиною
+помилкою:
+
+```text
+source-bound Lesson 10 foundation drift: src/testing/scripted-report-model.ts
+```
+
+Причина — незмінений успадкований файл
+`src/testing/scripted-report-model.ts` у цій копії байтово збігається з
+`lesson-11-evals-observability-openrouter/starter/` і `solution/`, але
+відрізняється від `lesson-10-langgraph-openrouter/solution/`, з яким його
+порівнює verifier. Та сама перевірка падає й на канонічному solution:
+
+```bash
+yarn verify:lesson11:openrouter:completion lesson-11-evals-observability-openrouter/solution
+```
+
+Отже, це розбіжність канонічного starter/solution і completion-verifier, а не
+частина 26-файлової дельти Lesson 11. Для проходження gate потрібне узгоджене
+виправлення курсових файлів або рішення викладача; жодних змін коду для
+обходу цього blocker не вносилося.
+
+## Відомі обмеження
+
+- Offline fixtures і recorded judge не доводять live-поведінку OpenRouter,
+  фактичний usage, cache hit або cost.
+- Cache hit є спостереженням, а не гарантією; `prompt_cache_key` лише ізолює
+  sticky-маршрутизацію профілів.
+- Checkpoint Content Review і надалі живе в `MemorySaver` у пам'яті процесу:
+  restart server втрачає стан `thread_id`.
+- Deterministic rule перевіряє лише формальний контракт (outcome, спроби,
+  фрагменти, ліміт викликів); якість вільного тексту оцінює judge лише для
+  rubric-кейсів.
+- Live-запити надсилають синтетичні дані провайдеру й можуть мати вартість;
+  без ключа доступний лише offline режим.
+
+## Потрібні кореневі файли
+
+Змін у корені репозиторію не додано. Для роботи використовуються наявні:
+
+- `package.json` і `yarn.lock`;
+- `node_modules/`;
+- `tsconfig.lesson-11.my-openrouter.json`;
+- `scripts/run-tsx-entrypoint.mjs` та інші допоміжні скрипти;
+- локальний `.env` (тільки для live-команд, не для Git).
