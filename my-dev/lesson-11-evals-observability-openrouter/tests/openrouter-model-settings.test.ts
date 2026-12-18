@@ -2,7 +2,7 @@ import { OpenAIResponsesModel, type ModelRequest } from "@openai/agents";
 import type OpenAI from "openai";
 import { describe, expect, it } from "vitest";
 import { createReportAgentGraph } from "../src/services/agents-sdk-report.js";
-import { ScriptedReportModel } from "../src/testing/scripted-10-report-model.js";
+import { ScriptedReportModel } from "../src/testing/scripted-report-model.js";
 
 class TestableResponsesModel extends OpenAIResponsesModel {
   public buildRequest(request: ModelRequest, stream = false) {

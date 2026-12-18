@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { describe, expect, it, vi } from "vitest";
 import type { DocumentAi } from "../src/services/document-ai.js";
 import type { ReportWorkflowResult } from "../src/services/report-workflow.js";
-import { createRecordedReport } from "../src/testing/scripted-10-report-model.js";
+import { createRecordedReport } from "../src/testing/scripted-report-model.js";
 import { createApp } from "../src/app.js";
 import {
   ContentReviewService,

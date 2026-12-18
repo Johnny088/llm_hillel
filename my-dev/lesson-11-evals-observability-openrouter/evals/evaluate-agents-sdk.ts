@@ -7,7 +7,7 @@ import {
   RecordedReportWorkflow,
   ROUTER_CONTEXT_MARKER,
   ScriptedReportModel,
-} from "../src/testing/scripted-10-report-model.js";
+} from "../src/testing/scripted-report-model.js";
 import type { ReportWorkflowResult } from "../src/services/report-workflow.js";
 
 export interface AgentsSdkEvalResult {

@@ -19,7 +19,7 @@ import {
   ScriptedReportModel,
   createRecordedReport,
   hasRouterContract,
-} from "../src/testing/scripted-10-report-model.js";
+} from "../src/testing/scripted-report-model.js";
 import type {
   ReportWorkflowResult,
   ReportWorkflowService,
