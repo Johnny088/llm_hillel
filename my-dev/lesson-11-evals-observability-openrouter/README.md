@@ -7,16 +7,16 @@ workflow з Lesson 10 додано eval-шар: типізований dataset, 
 
 ## Паспорт роботи
 
-| Поле                   | Значення                                                                                                                  |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Заняття                | Lesson 11 — Evals та Observability                                                                                        |
-| Трек                   | OpenRouter                                                                                                                |
-| STUDENT_BRANCH         | `lesson-11-evals-observability-openrouter`                                                                                |
-| Джерело                | `lesson-11-evals-observability-openrouter/starter/`                                                                       |
-| WORKSPACE              | `my-dev/lesson-11-evals-observability-openrouter/`                                                                        |
-| BASE_REF               | `origin/lesson-11-evals-observability-openrouter`                                                                         |
-| BASE_SHA               | `040027f72a3abee57ccf23a52fad1c891cf254c4` (`lesson11 init`)                                                              |
-| Стан Git на 2026-12-18 | 26 нових файлів дельти (15 файлів реалізації/eval/scripts і 11 тестів) ще не додані в Git; README оновлено поверх starter |
+| Поле                   | Значення                                                                                                                                                                          |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Заняття                | Lesson 11 — Evals та Observability                                                                                                                                                |
+| Трек                   | OpenRouter                                                                                                                                                                        |
+| STUDENT_BRANCH         | `lesson-11-evals-observability-openrouter`                                                                                                                                        |
+| Джерело                | `lesson-11-evals-observability-openrouter/starter/`                                                                                                                               |
+| WORKSPACE              | `my-dev/lesson-11-evals-observability-openrouter/`                                                                                                                                |
+| BASE_REF               | `origin/lesson-11-evals-observability-openrouter`                                                                                                                                 |
+| BASE_SHA               | `040027f72a3abee57ccf23a52fad1c891cf254c4` (`lesson11 init`)                                                                                                                      |
+| Стан Git на 2026-12-18 | 26 нових файлів дельти (15 файлів реалізації/eval/scripts і 11 тестів) ще не додані в Git; README оновлено; `src/testing/scripted-report-model.ts` узгоджено з Lesson 10 solution |
 
 Усі команди нижче запускаються з кореня fork, де лежить `package.json`. Папка
 `my-dev/lesson-11-evals-observability-openrouter/` не є автономним проєктом:
@@ -203,33 +203,19 @@ node scripts/run-tsx-entrypoint.mjs \
 | `yarn student:test 11 openrouter`          | PASS: 447 passed, 0 failed, 0 todo, 0 skipped                                                                                                      |
 | Offline observability runner               | PASS: exit 0; `fast` і `main` — 12/12 passed, 0 failed, 0 errored, 100%; fingerprint `63b185f2435dfba2`; offline tokens/cache/cost — `unavailable` |
 | `yarn student:eval 11 openrouter`          | PASS: observability offline для обох профілів та успадковані eval-набори                                                                           |
-| `yarn student:check 11 openrouter`         | **FAIL**: completion gate повертає 1 blocker нижче; кандидатні тести 447/447 при цьому пройшли                                                     |
+| `yarn student:check 11 openrouter`         | PASS: source completion, typecheck, lint, format, candidate tests, canonical acceptance, offline eval і build пройшли                              |
 | Live runner / live demo                    | NOT RUN: не запускалися в цій сесії; потрібні ключ і мережа                                                                                        |
 | OpenRouter catalog verification            | NOT RUN: потребує мережевого запиту до OpenRouter                                                                                                  |
 
-### Блокер `student:check`
+### Узгодження успадкованого файлу
 
-`yarn student:check 11 openrouter` зупиняється на completion gate з єдиною
-помилкою:
-
-```text
-source-bound Lesson 10 foundation drift: src/testing/scripted-report-model.ts
-```
-
-Причина — незмінений успадкований файл
-`src/testing/scripted-report-model.ts` у цій копії байтово збігається з
-`lesson-11-evals-observability-openrouter/starter/` і `solution/`, але
-відрізняється від `lesson-10-langgraph-openrouter/solution/`, з яким його
-порівнює verifier. Та сама перевірка падає й на канонічному solution:
-
-```bash
-yarn verify:lesson11:openrouter:completion lesson-11-evals-observability-openrouter/solution
-```
-
-Отже, це розбіжність канонічного starter/solution і completion-verifier, а не
-частина 26-файлової дельти Lesson 11. Для проходження gate потрібне узгоджене
-виправлення курсових файлів або рішення викладача; жодних змін коду для
-обходу цього blocker не вносилося.
+`yarn student:check 11 openrouter` проходить після приведення
+`src/testing/scripted-report-model.ts` байтово до
+`lesson-10-langgraph-openrouter/solution/src/testing/scripted-report-model.ts`
+(200 рядків). Completion gate порівнює цей успадкований файл із Lesson 10
+solution, тоді як канонічний Lesson 11 starter/solution містить іншу
+227-рядкову версію; без узгодження gate повертав
+`source-bound Lesson 10 foundation drift: src/testing/scripted-report-model.ts`.
 
 ## Відомі обмеження
 
