@@ -1,0 +1,23 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "sourceMap": true,
+    "rootDir": ".",
+    "outDir": "./dist/lesson-11-evals-observability"
+  },
+  "include": [
+    "lesson-03-function-calling/solution/src/config/pricing.ts",
+    "lesson-03-function-calling/solution/src/lib/metrics.ts",
+    "lesson-10-langgraph/solution/src/services/content-review-graph.ts",
+    "lesson-10-langgraph/solution/src/services/openai-draft-generator.ts",
+    "lesson-10-langgraph/solution/src/testing/scripted-draft-generator.ts",
+    "lesson-11-evals-observability/evals/**/*.ts",
+    "lesson-11-evals-observability/starter/src/**/*.ts",
+    "lesson-11-evals-observability/starter/evals/**/*.ts",
+    "lesson-11-evals-observability/solution/src/**/*.ts",
+    "lesson-11-evals-observability/solution/evals/**/*.ts"
+  ],
+  "exclude": ["lesson-11-evals-observability/solution/tests/**/*.ts"]
+}

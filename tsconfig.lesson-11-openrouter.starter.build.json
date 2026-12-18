@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "sourceMap": true,
+    "rootDir": ".",
+    "outDir": "./dist/lesson-11-evals-observability-openrouter-starter"
+  },
+  "include": [
+    "lesson-11-evals-observability-openrouter/evals/**/*.ts",
+    "lesson-11-evals-observability-openrouter/starter/src/**/*.ts",
+    "lesson-11-evals-observability-openrouter/starter/evals/**/*.ts"
+  ],
+  "exclude": ["lesson-11-evals-observability-openrouter/starter/tests/**/*.ts"]
+}
