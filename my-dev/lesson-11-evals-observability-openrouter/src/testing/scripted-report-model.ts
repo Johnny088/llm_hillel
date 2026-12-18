@@ -42,7 +42,7 @@ export class ScriptedReportModel implements Model {
   public constructor(private readonly topic: string) {}
 
   public async getResponse(request: ModelRequest): Promise<ModelResponse> {
-    const input = typeof request.input === "string" ? request.input : JSON.stringify(request.input);
+    const turn = readScriptedTurn(request.input);
     const isSpecialist = request.systemInstructions?.includes("Role: report specialist") === true;
     const agent = isSpecialist ? "specialist" : "router";
 
@@ -52,88 +52,80 @@ export class ScriptedReportModel implements Model {
       toolNames: request.tools.map((candidate) => candidate.name),
     });
 
-    if (!isSpecialist) {
-      return this.respondAsRouter(request, input);
-    }
-
-    return this.respondAsSpecialist(request, input);
+    return isSpecialist
+      ? this.respondAsSpecialist(request, turn)
+      : this.respondAsRouter(request, turn);
   }
 
   public async *getStreamedResponse(_request: ModelRequest): AsyncIterable<StreamEvent> {
     throw new Error("ScriptedReportModel підтримує лише non-streaming offline runs.");
   }
 
-  private respondAsRouter(request: ModelRequest, input: string): ModelResponse {
-    if (input.includes("ДОВІДКА")) {
+  private respondAsRouter(request: ModelRequest, turn: ScriptedTurn): ModelResponse {
+    if (/^\s*КОНТЕКСТ(?:\s*:|\s|$)/iu.test(turn.userText)) {
+      if (!hasRouterContract(request.systemInstructions)) {
+        return this.handoff(request);
+      }
+
+      const priorTopic = turn.previousTopic;
+      this.sessionHistoryObserved = priorTopic !== undefined;
+      return this.createResponse([
+        assistant(
+          priorTopic === undefined ? "Попередня тема відсутня." : `Попередня тема: ${priorTopic}.`,
+        ),
+      ]);
+    }
+
+    if (
+      /^\s*ДОВІДКА(?:\s*:|\s|$)/iu.test(turn.userText) ||
+      (turn.userText.trimEnd().endsWith("?") && !extractReportTopic(turn.userText))
+    ) {
       return this.createResponse([
         assistant("Report assistant створює цитовані звіти та просить approval перед публікацією."),
       ]);
     }
 
-    if (input.includes("КОНТЕКСТ")) {
-      if (!hasRouterContract(request.systemInstructions)) {
-        const target = request.handoffs[0];
+    return this.handoff(request);
+  }
 
-        if (target === undefined) {
-          throw new Error("Scripted router не отримав handoff definition.");
-        }
-
-        this.handoffObserved = true;
-        return this.createResponse([this.createFunctionCall(target.toolName, {})]);
-      }
-
-      this.sessionHistoryObserved = input.includes(this.topic);
-      const answer = this.sessionHistoryObserved
-        ? `Попередня тема: ${this.topic}.`
-        : "Попередня тема відсутня.";
-      return this.createResponse([assistant(answer)]);
-    }
-
+  private handoff(request: ModelRequest): ModelResponse {
     const target = request.handoffs[0];
-
     if (target === undefined) {
       throw new Error("Scripted router не отримав handoff definition.");
     }
-
     this.handoffObserved = true;
     return this.createResponse([this.createFunctionCall(target.toolName, {})]);
   }
 
-  private respondAsSpecialist(request: ModelRequest, input: string): ModelResponse {
-    if (
-      input.includes('"type":"function_call_result"') &&
-      input.includes('"name":"publish_report"')
-    ) {
+  private respondAsSpecialist(request: ModelRequest, turn: ScriptedTurn): ModelResponse {
+    if (turn.toolResults.includes("publish_report")) {
       return this.createResponse([
         assistant("Підготовку завершено. Результат публікації отримано."),
       ]);
     }
 
-    if (
-      input.includes('"type":"function_call_result"') &&
-      input.includes('"name":"prepare_report"')
-    ) {
+    if (turn.toolResults.includes("prepare_report")) {
       const publishTool = request.tools.find((candidate) => candidate.name === "publish_report");
-
       if (publishTool === undefined) {
         throw new Error("Scripted specialist не отримав publish_report tool.");
       }
-
       return this.createResponse([this.createFunctionCall(publishTool.name, {})]);
     }
 
     const prepareTool = request.tools.find((candidate) => candidate.name === "prepare_report");
-
     if (prepareTool === undefined) {
       throw new Error("Scripted specialist не отримав prepare_report tool.");
     }
 
-    return this.createResponse([this.createFunctionCall(prepareTool.name, { topic: this.topic })]);
+    return this.createResponse([
+      this.createFunctionCall(prepareTool.name, {
+        topic: extractReportTopic(turn.userText) ?? this.topic,
+      }),
+    ]);
   }
 
   private createFunctionCall(name: string, args: Record<string, unknown>): AgentOutputItem {
     this.callSequence += 1;
-
     return {
       type: "function_call",
       callId: `scripted_call_${this.callSequence}`,
@@ -153,6 +145,41 @@ export class ScriptedReportModel implements Model {
       }),
     };
   }
+}
+
+interface ScriptedTurn {
+  userText: string;
+  previousTopic: string | undefined;
+  toolResults: string[];
+}
+
+function readScriptedTurn(input: ModelRequest["input"]): ScriptedTurn {
+  const turn: ScriptedTurn = { userText: "", previousTopic: undefined, toolResults: [] };
+  if (typeof input === "string") return { ...turn, userText: input };
+
+  for (const item of input) {
+    if ("role" in item && item.role === "user") {
+      turn.previousTopic = extractReportTopic(turn.userText) ?? turn.previousTopic;
+      turn.userText =
+        typeof item.content === "string"
+          ? item.content
+          : item.content
+              .flatMap((part) => (part.type === "input_text" ? [part.text] : []))
+              .join(" ");
+      // Результати попереднього запиту не керують інструментами нового запуску.
+      turn.toolResults = [];
+    } else if (item.type === "function_call_result") {
+      turn.toolResults.push(item.name);
+    }
+  }
+  return turn;
+}
+
+function extractReportTopic(text: string): string | undefined {
+  const match =
+    /^\s*ЗВІТ\s*:\s*(.+?)\s*$/iu.exec(text) ??
+    /^\s*Підготуй(?:\s+і\s+опублікуй)?\s+звіт\s+про\s+(.+?)[.!?]?\s*$/iu.exec(text);
+  return match?.[1]?.trim() || undefined;
 }
 
 export class RecordedReportWorkflow implements ReportWorkflowService {

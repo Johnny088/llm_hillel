@@ -16,7 +16,10 @@ import {
   type ReportAgentService,
   type ReportAgentTurn,
 } from "../src/services/agents-sdk-report.js";
-import { createRecordedReport, ScriptedReportModel } from "../src/testing/scripted-report-model.js";
+import {
+  createRecordedReport,
+  ScriptedReportModel,
+} from "../src/testing/scripted-10-report-model.js";
 
 const documentAi: DocumentAi = {
   extract: async () => {

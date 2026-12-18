@@ -7,7 +7,7 @@ import { AgentsSdkReportService, type ReportAgentTurn } from "../src/services/ag
 import {
   RecordedReportWorkflow,
   ScriptedReportModel,
-} from "../src/testing/scripted-report-model.js";
+} from "../src/testing/scripted-10-report-model.js";
 
 const documentAi: DocumentAi = {
   extract: async () => {
