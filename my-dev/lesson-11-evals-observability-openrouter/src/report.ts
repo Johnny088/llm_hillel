@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { sanitizeErrorMessage, type EvalRunReport } from "./evaluator.js";
+import type { ModelObservationSummary } from "./model-observation.js";
 
 export function printComparisonReport(reports: ReadonlyArray<EvalRunReport>): void {
   if (reports.length === 0) {
@@ -84,7 +85,7 @@ export function printComparisonReport(reports: ReadonlyArray<EvalRunReport>): vo
         `agent models=${formatList(report.summary.agentObservations.responseModels)}; ` +
         `judge models=${formatList(report.summary.judgeObservations.responseModels)}; ` +
         `service tiers=${formatList(report.summary.observations.serviceTiers)}; ` +
-        `tokens=${report.summary.observations.usageComplete ? "complete" : "unavailable"}; ` +
+        `tokens=${formatTokenStatus(report.summary.observations)}; ` +
         `cache-read=${report.summary.observations.cacheReadUsageComplete ? "complete" : "unavailable"}; ` +
         `cache-write=${report.summary.observations.cacheWriteUsageComplete ? "complete" : "unavailable"}; ` +
         `cacheHitRate=${report.summary.agentObservations.cacheHitRate === null ? "unavailable" : formatPercent(report.summary.agentObservations.cacheHitRate)} ` +
@@ -114,6 +115,14 @@ export function printComparisonReport(reports: ReadonlyArray<EvalRunReport>): vo
       );
     }
   }
+}
+
+function formatTokenStatus({ usageComplete, usage }: ModelObservationSummary): string {
+  if (usageComplete) return "complete";
+  const { inputTokens, outputTokens, totalTokens } = usage;
+  return inputTokens !== null || outputTokens !== null || totalTokens !== null
+    ? "partial"
+    : "unavailable";
 }
 
 function formatPromptCacheKey(value: string | undefined): string {

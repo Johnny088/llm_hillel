@@ -48,6 +48,8 @@ Judge потрібен лише для оцінювання вільного т�
 
 Окремо агрегуються agent і judge latency, token usage, cache observations та cost. Кожне поле залишається доступним, якщо саме воно відоме: наприклад, за 120 input і 20 cache-read токенів hit rate дорівнює `20 / 120`, навіть коли cache-write відсутній або `null`; unavailable лишається тільки write-вимір. Явний нуль є виміряним нулем. Provider-reported cost зберігається як спостережене значення. Тарифна оцінка допустима лише за повного коректного usage, повної переданої тарифної таблиці, відомої моделі й стандартного service tier та має бути позначена як estimate.
 
+В `summarizeModelObservations` перевіряйте повноту кожного поля за всіма очікуваними викликами. Відсутній `total_tokens` лишається невідомим. Для часток кешу потрібні тільки відповідний лічильник і кількість вхідних токенів. В `createObservedOpenRouterClient` перевіряйте сам об’єкт `input_tokens_details` перед читанням його полів. Значення `null` означає відсутність даних кешу, тому обгортка повертає відповідь генератору й фіксує решту метрик.
+
 ### Крок 6. Порівняти профілі
 
 Послідовно запустити fast і main на однаковому dataset fingerprint та rubric. Evaluation mode має надходити до grader-а явно. Лише `retry-limit-generic-course-promo` отримує optional `liveExpected` за тією самою суворою схемою. Збережіть точне offline очікування; live expectation допускає схвалення з першої або другої спроби лише за наявності знижки й назви TypeStart, а невдалий retry limit, інший бренд або зайві виклики провалюють кейс. Інші cases лишаються без змін. Перевірити фактичні model/routing settings, повноту очікуваних спостережень і success-rate/budget gates.
@@ -1869,25 +1871,29 @@ export function summarizeModelObservations(
   const usageComplete =
     observationCountComplete &&
     observations.every((observation) => isCompleteCoreUsage(observation.usage));
-  const cacheReadUsageComplete =
-    usageComplete && observations.every((observation) => hasCompleteCacheRead(observation.usage));
-  const cacheWriteUsageComplete =
-    usageComplete && observations.every((observation) => hasCompleteCacheWrite(observation.usage));
-  const inputTokens = usageComplete
-    ? sumUsageField(observations, (usage) => usage.input_tokens)
-    : null;
-  const outputTokens = usageComplete
-    ? sumUsageField(observations, (usage) => usage.output_tokens)
-    : null;
-  const totalTokens = usageComplete
-    ? sumUsageField(observations, (usage) => usage.total_tokens)
-    : null;
-  const cachedTokens = cacheReadUsageComplete
-    ? sumUsageField(observations, (usage) => usage.input_tokens_details?.cached_tokens)
-    : null;
-  const cacheWriteTokens = cacheWriteUsageComplete
-    ? sumUsageField(observations, (usage) => usage.input_tokens_details?.cache_write_tokens)
-    : null;
+  // Reject contradictory complete totals before aggregating any field.
+  const fieldsEligible =
+    observationCountComplete &&
+    !observations.some(
+      ({ usage }) =>
+        usage !== null &&
+        isNonNegativeInteger(usage.input_tokens) &&
+        isNonNegativeInteger(usage.output_tokens) &&
+        isNonNegativeInteger(usage.total_tokens) &&
+        usage.total_tokens !== usage.input_tokens + usage.output_tokens,
+    );
+  const inputTokens = sumUsageField(observations, fieldsEligible, (usage) => usage.input_tokens);
+  const outputTokens = sumUsageField(observations, fieldsEligible, (usage) => usage.output_tokens);
+  const totalTokens = sumUsageField(observations, fieldsEligible, (usage) => usage.total_tokens);
+  const cachedTokens = sumUsageField(observations, fieldsEligible, (usage) =>
+    isValidCacheBreakdown(usage) ? usage.input_tokens_details?.cached_tokens : null,
+  );
+  const cacheWriteTokens = sumUsageField(observations, fieldsEligible, (usage) =>
+    isValidCacheBreakdown(usage) ? usage.input_tokens_details?.cache_write_tokens : null,
+  );
+  const cacheReadUsageComplete = cachedTokens !== null;
+  const cacheWriteUsageComplete = cacheWriteTokens !== null;
+
   return {
     expectedModelCalls,
     observedModelCalls: observations.length,
@@ -1919,51 +1925,31 @@ function isCompleteCoreUsage(usage: ResponseUsageLike | null): boolean {
   );
 }
 
-function hasCompleteCacheRead(usage: ResponseUsageLike | null): boolean {
-  return (
-    isCompleteCoreUsage(usage) &&
-    usage !== null &&
-    isNonNegativeInteger(usage.input_tokens) &&
-    isNonNegativeInteger(usage.input_tokens_details?.cached_tokens) &&
-    usage.input_tokens_details.cached_tokens <= usage.input_tokens &&
-    isValidCacheBreakdown(usage)
-  );
-}
-
-function hasCompleteCacheWrite(usage: ResponseUsageLike | null): boolean {
-  return (
-    isCompleteCoreUsage(usage) &&
-    usage !== null &&
-    isNonNegativeInteger(usage.input_tokens) &&
-    isNonNegativeInteger(usage.input_tokens_details?.cache_write_tokens) &&
-    usage.input_tokens_details.cache_write_tokens <= usage.input_tokens &&
-    isValidCacheBreakdown(usage)
-  );
-}
-
 function isValidCacheBreakdown(usage: ResponseUsageLike): boolean {
-  if (!isNonNegativeInteger(usage.input_tokens)) return false;
-
-  const cachedTokens = usage.input_tokens_details?.cached_tokens;
-  const cacheWriteTokens = usage.input_tokens_details?.cache_write_tokens;
+  const input = usage.input_tokens;
+  const cached = usage.input_tokens_details?.cached_tokens;
+  const written = usage.input_tokens_details?.cache_write_tokens;
   return (
-    (cachedTokens == null || isNonNegativeInteger(cachedTokens)) &&
-    (cacheWriteTokens == null || isNonNegativeInteger(cacheWriteTokens)) &&
-    (cachedTokens == null ||
-      cacheWriteTokens == null ||
-      cachedTokens + cacheWriteTokens <= usage.input_tokens)
+    (cached == null || isNonNegativeInteger(cached)) &&
+    (written == null || isNonNegativeInteger(written)) &&
+    (!isNonNegativeInteger(input) || (cached ?? 0) + (written ?? 0) <= input)
   );
 }
 
 function sumUsageField(
   observations: ReadonlyArray<ModelCallObservation>,
+  fieldsEligible: boolean,
   read: (usage: ResponseUsageLike) => number | null | undefined,
-): number {
-  return observations.reduce(
-    (total, observation) =>
-      total + (observation.usage === null ? 0 : (read(observation.usage) ?? 0)),
-    0,
-  );
+): number | null {
+  if (!fieldsEligible) return null;
+  let total = 0;
+  for (const { usage } of observations) {
+    if (usage === null) return null;
+    const value = read(usage);
+    if (!isNonNegativeInteger(value)) return null;
+    total += value;
+  }
+  return total;
 }
 
 function calculateOptionalRate(total: number | null, part: number | null): number | null {
@@ -2068,26 +2054,20 @@ export function createObservedOpenRouterClient(
     }
     onRequest?.(redactOpenRouterRequest(request));
     const response = (await originalCreate(...args)) as unknown as {
-      model?: string;
+      model?: string | null;
       service_tier?: string | null;
-      usage?: Record<string, unknown> & {
-        input_tokens?: number;
-        output_tokens?: number;
-        total_tokens?: number;
-        input_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number };
-        cost?: number;
-      };
+      usage?: {
+        input_tokens?: number | null;
+        output_tokens?: number | null;
+        total_tokens?: number | null;
+        input_tokens_details?: {
+          cached_tokens?: number | null;
+          cache_write_tokens?: number | null;
+        } | null;
+        cost?: number | null;
+      } | null;
     };
-    const rawUsage = response.usage as
-      | (Record<string, unknown> & {
-          input_tokens?: number;
-          output_tokens?: number;
-          total_tokens?: number;
-          input_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number };
-          cost?: number;
-        })
-      | null
-      | undefined;
+    const rawUsage = response.usage;
     const providerCost =
       typeof rawUsage?.cost === "number" && Number.isFinite(rawUsage.cost) && rawUsage.cost >= 0
         ? rawUsage.cost
@@ -2105,7 +2085,7 @@ export function createObservedOpenRouterClient(
               output_tokens: rawUsage.output_tokens ?? null,
               total_tokens: rawUsage.total_tokens ?? null,
               input_tokens_details:
-                rawUsage.input_tokens_details === undefined
+                rawUsage.input_tokens_details == null
                   ? null
                   : {
                       cached_tokens: rawUsage.input_tokens_details.cached_tokens ?? null,
@@ -2267,6 +2247,7 @@ export function calculateObservationCost(
 ```typescript
 import { createHash } from "node:crypto";
 import { sanitizeErrorMessage, type EvalRunReport } from "./evaluator.js";
+import type { ModelObservationSummary } from "./model-observation.js";
 
 export function printComparisonReport(reports: ReadonlyArray<EvalRunReport>): void {
   if (reports.length === 0) {
@@ -2351,7 +2332,7 @@ export function printComparisonReport(reports: ReadonlyArray<EvalRunReport>): vo
         `agent models=${formatList(report.summary.agentObservations.responseModels)}; ` +
         `judge models=${formatList(report.summary.judgeObservations.responseModels)}; ` +
         `service tiers=${formatList(report.summary.observations.serviceTiers)}; ` +
-        `tokens=${report.summary.observations.usageComplete ? "complete" : "unavailable"}; ` +
+        `tokens=${formatTokenStatus(report.summary.observations)}; ` +
         `cache-read=${report.summary.observations.cacheReadUsageComplete ? "complete" : "unavailable"}; ` +
         `cache-write=${report.summary.observations.cacheWriteUsageComplete ? "complete" : "unavailable"}; ` +
         `cacheHitRate=${report.summary.agentObservations.cacheHitRate === null ? "unavailable" : formatPercent(report.summary.agentObservations.cacheHitRate)} ` +
@@ -2381,6 +2362,14 @@ export function printComparisonReport(reports: ReadonlyArray<EvalRunReport>): vo
       );
     }
   }
+}
+
+function formatTokenStatus({ usageComplete, usage }: ModelObservationSummary): string {
+  if (usageComplete) return "complete";
+  const { inputTokens, outputTokens, totalTokens } = usage;
+  return inputTokens !== null || outputTokens !== null || totalTokens !== null
+    ? "partial"
+    : "unavailable";
 }
 
 function formatPromptCacheKey(value: string | undefined): string {
@@ -3841,6 +3830,9 @@ describe("observed OpenRouter client", () => {
 
 ```typescript
 import type OpenAI from "openai";
+import { contentReviewEvalDataset } from "../evals/observability-cases.js";
+import { ContentReviewEvalAdapter } from "../src/agent-adapter.js";
+import { evaluateCase } from "../src/evaluator.js";
 import { describe, expect, it, vi } from "vitest";
 import { isCompleteResponseUsage, summarizeModelObservations } from "../src/model-observation.js";
 import { OpenRouterDraftGenerator } from "../src/services/openrouter-draft-generator.js";
@@ -3872,6 +3864,57 @@ function completed() {
   };
 }
 describe("inherited OpenRouterDraftGenerator", () => {
+  it("оцінює чернетку й зберігає usage за null в input_tokens_details", async () => {
+    const evalCase = contentReviewEvalDataset.find(
+      (item) => item.id === "explicit-ukrainian-discount",
+    );
+    if (evalCase === undefined) throw new Error("EvalCase fixture не знайдено.");
+    const create = vi.fn().mockResolvedValue({
+      ...completed(),
+      usage: {
+        input_tokens: 120,
+        output_tokens: 20,
+        total_tokens: 140,
+        input_tokens_details: null,
+        cost: 0.00003,
+      },
+    });
+    const adapter = new ContentReviewEvalAdapter(
+      ({ configuration, onObservation }) =>
+        new OpenRouterDraftGenerator(
+          createObservedOpenRouterClient(
+            { responses: { create } } as unknown as OpenAI,
+            "agent",
+            onObservation,
+          ),
+          { modelName: configuration.model, maxOutputTokens: 200 },
+        ),
+    );
+    const result = await evaluateCase({
+      adapter,
+      configuration: { id: "test", model: "test-model" },
+      evalCase,
+    });
+    expect(result).toMatchObject({
+      status: "passed",
+      failures: [],
+      agentResult: { state: { outcome: "approved", attempts: 1, hasDiscount: true } },
+      modelObservations: [
+        {
+          providerReportedCostUsd: 0.00003,
+          usage: {
+            input_tokens: 120,
+            output_tokens: 20,
+            total_tokens: 140,
+            input_tokens_details: null,
+            provider_cost_usd: 0.00003,
+          },
+        },
+      ],
+    });
+    expect(create).toHaveBeenCalledOnce();
+  });
+
   it("надсилає Responses API запит із require_parameters і reasoning exclusion", async () => {
     const create = vi.fn().mockResolvedValue(completed());
     const generator = new OpenRouterDraftGenerator({ responses: { create } } as unknown as OpenAI, {
@@ -4233,7 +4276,7 @@ describe("OpenRouter pricing and cache-aware cost", () => {
       usage: {
         input_tokens: 1_000,
         output_tokens: 100,
-        total_tokens: 1_100,
+        total_tokens: null,
         input_tokens_details: { cached_tokens: 200 },
       },
     } satisfies ModelCallObservation;
@@ -4273,6 +4316,7 @@ describe("OpenRouter pricing and cache-aware cost", () => {
         }),
       ]);
       expect(log).toHaveBeenCalledWith(expect.stringContaining("cache-write=unavailable"));
+      expect(log).toHaveBeenCalledWith(expect.stringContaining("tokens=partial"));
     } finally {
       table.mockRestore();
       log.mockRestore();
@@ -4337,6 +4381,117 @@ describe("OpenRouter pricing and cache-aware cost", () => {
       table.mockRestore();
       log.mockRestore();
     }
+  });
+
+  it("зберігає відомі метрики без total_tokens і пропускає тарифну оцінку", () => {
+    const partial: ModelCallObservation = {
+      ...observation(),
+      usage: {
+        input_tokens: 120,
+        output_tokens: 20,
+        input_tokens_details: { cached_tokens: 20, cache_write_tokens: 30 },
+      },
+    };
+    const summary = summarizeModelObservations([partial], 1);
+    expect(summary.usage).toEqual({
+      inputTokens: 120,
+      outputTokens: 20,
+      totalTokens: null,
+      cachedTokens: 20,
+      cacheWriteTokens: 30,
+    });
+    expect(summary.usageComplete).toBe(false);
+    expect(summary.cacheHitRate).toBe(0.1667);
+    expect(summary.cacheWriteRate).toBe(0.25);
+    const cost = calculateObservationCost([partial], {
+      expectedModelCalls: 1,
+      mode: "live",
+      prices: TEST_MODEL_PRICES,
+    });
+    expect(cost.estimatedCostUsd).toBeNull();
+    expect(cost.unavailableReasons).toContain(`USAGE_INCOMPLETE:${partial.requestedModel}`);
+  });
+
+  it("вимагає кожне поле в кожному спостереженні та зберігає незалежні суми", () => {
+    const first: ModelCallObservation = {
+      ...observation(),
+      usage: {
+        input_tokens: 120,
+        output_tokens: 20,
+        total_tokens: 140,
+        input_tokens_details: { cached_tokens: 20, cache_write_tokens: 30 },
+      },
+    };
+    const second: ModelCallObservation = {
+      ...observation(),
+      usage: {
+        input_tokens: 80,
+        output_tokens: null,
+        total_tokens: null,
+        input_tokens_details: { cached_tokens: null, cache_write_tokens: 10 },
+      },
+    };
+    const summary = summarizeModelObservations([first, second], 2);
+    expect(summary.usage).toEqual({
+      inputTokens: 200,
+      outputTokens: null,
+      totalTokens: null,
+      cachedTokens: null,
+      cacheWriteTokens: 40,
+    });
+    expect(summary.cacheHitRate).toBeNull();
+    expect(summary.cacheWriteRate).toBe(0.2);
+    expect(summarizeModelObservations([first, second], 3).usage).toEqual({
+      inputTokens: null,
+      outputTokens: null,
+      totalTokens: null,
+      cachedTokens: null,
+      cacheWriteTokens: null,
+    });
+  });
+
+  it("зберігає вихідні токени без вхідних за input_tokens_details: null", () => {
+    const partial: ModelCallObservation = {
+      ...observation(),
+      usage: {
+        input_tokens: null,
+        output_tokens: 20,
+        total_tokens: null,
+        input_tokens_details: null,
+      },
+    };
+    const summary = summarizeModelObservations([partial], 1);
+    expect(summary.usage).toEqual({
+      inputTokens: null,
+      outputTokens: 20,
+      totalTokens: null,
+      cachedTokens: null,
+      cacheWriteTokens: null,
+    });
+    expect(summary.cacheHitRate).toBeNull();
+    expect(summary.cacheWriteRate).toBeNull();
+  });
+
+  it("зберігає нулі й пропускає розрахунок часток без кількості вхідних токенів", () => {
+    const partial: ModelCallObservation = {
+      ...observation(),
+      usage: {
+        output_tokens: 20,
+        input_tokens_details: { cached_tokens: 5, cache_write_tokens: 0 },
+      },
+    };
+    const summary = summarizeModelObservations([partial], 1);
+    expect(summary.usage.cachedTokens).toBe(5);
+    expect(summary.usage.cacheWriteTokens).toBe(0);
+    expect(summary.cacheHitRate).toBeNull();
+    expect(summary.cacheWriteRate).toBeNull();
+    expect(summarizeModelObservations([], 0).usage).toEqual({
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+      cachedTokens: 0,
+      cacheWriteTokens: 0,
+    });
   });
 });
 ```

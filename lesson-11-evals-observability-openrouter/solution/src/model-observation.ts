@@ -63,25 +63,29 @@ export function summarizeModelObservations(
   const usageComplete =
     observationCountComplete &&
     observations.every((observation) => isCompleteCoreUsage(observation.usage));
-  const cacheReadUsageComplete =
-    usageComplete && observations.every((observation) => hasCompleteCacheRead(observation.usage));
-  const cacheWriteUsageComplete =
-    usageComplete && observations.every((observation) => hasCompleteCacheWrite(observation.usage));
-  const inputTokens = usageComplete
-    ? sumUsageField(observations, (usage) => usage.input_tokens)
-    : null;
-  const outputTokens = usageComplete
-    ? sumUsageField(observations, (usage) => usage.output_tokens)
-    : null;
-  const totalTokens = usageComplete
-    ? sumUsageField(observations, (usage) => usage.total_tokens)
-    : null;
-  const cachedTokens = cacheReadUsageComplete
-    ? sumUsageField(observations, (usage) => usage.input_tokens_details?.cached_tokens)
-    : null;
-  const cacheWriteTokens = cacheWriteUsageComplete
-    ? sumUsageField(observations, (usage) => usage.input_tokens_details?.cache_write_tokens)
-    : null;
+  // Reject contradictory complete totals before aggregating any field.
+  const fieldsEligible =
+    observationCountComplete &&
+    !observations.some(
+      ({ usage }) =>
+        usage !== null &&
+        isNonNegativeInteger(usage.input_tokens) &&
+        isNonNegativeInteger(usage.output_tokens) &&
+        isNonNegativeInteger(usage.total_tokens) &&
+        usage.total_tokens !== usage.input_tokens + usage.output_tokens,
+    );
+  const inputTokens = sumUsageField(observations, fieldsEligible, (usage) => usage.input_tokens);
+  const outputTokens = sumUsageField(observations, fieldsEligible, (usage) => usage.output_tokens);
+  const totalTokens = sumUsageField(observations, fieldsEligible, (usage) => usage.total_tokens);
+  const cachedTokens = sumUsageField(observations, fieldsEligible, (usage) =>
+    isValidCacheBreakdown(usage) ? usage.input_tokens_details?.cached_tokens : null,
+  );
+  const cacheWriteTokens = sumUsageField(observations, fieldsEligible, (usage) =>
+    isValidCacheBreakdown(usage) ? usage.input_tokens_details?.cache_write_tokens : null,
+  );
+  const cacheReadUsageComplete = cachedTokens !== null;
+  const cacheWriteUsageComplete = cacheWriteTokens !== null;
+
   return {
     expectedModelCalls,
     observedModelCalls: observations.length,
@@ -113,51 +117,31 @@ function isCompleteCoreUsage(usage: ResponseUsageLike | null): boolean {
   );
 }
 
-function hasCompleteCacheRead(usage: ResponseUsageLike | null): boolean {
-  return (
-    isCompleteCoreUsage(usage) &&
-    usage !== null &&
-    isNonNegativeInteger(usage.input_tokens) &&
-    isNonNegativeInteger(usage.input_tokens_details?.cached_tokens) &&
-    usage.input_tokens_details.cached_tokens <= usage.input_tokens &&
-    isValidCacheBreakdown(usage)
-  );
-}
-
-function hasCompleteCacheWrite(usage: ResponseUsageLike | null): boolean {
-  return (
-    isCompleteCoreUsage(usage) &&
-    usage !== null &&
-    isNonNegativeInteger(usage.input_tokens) &&
-    isNonNegativeInteger(usage.input_tokens_details?.cache_write_tokens) &&
-    usage.input_tokens_details.cache_write_tokens <= usage.input_tokens &&
-    isValidCacheBreakdown(usage)
-  );
-}
-
 function isValidCacheBreakdown(usage: ResponseUsageLike): boolean {
-  if (!isNonNegativeInteger(usage.input_tokens)) return false;
-
-  const cachedTokens = usage.input_tokens_details?.cached_tokens;
-  const cacheWriteTokens = usage.input_tokens_details?.cache_write_tokens;
+  const input = usage.input_tokens;
+  const cached = usage.input_tokens_details?.cached_tokens;
+  const written = usage.input_tokens_details?.cache_write_tokens;
   return (
-    (cachedTokens == null || isNonNegativeInteger(cachedTokens)) &&
-    (cacheWriteTokens == null || isNonNegativeInteger(cacheWriteTokens)) &&
-    (cachedTokens == null ||
-      cacheWriteTokens == null ||
-      cachedTokens + cacheWriteTokens <= usage.input_tokens)
+    (cached == null || isNonNegativeInteger(cached)) &&
+    (written == null || isNonNegativeInteger(written)) &&
+    (!isNonNegativeInteger(input) || (cached ?? 0) + (written ?? 0) <= input)
   );
 }
 
 function sumUsageField(
   observations: ReadonlyArray<ModelCallObservation>,
+  fieldsEligible: boolean,
   read: (usage: ResponseUsageLike) => number | null | undefined,
-): number {
-  return observations.reduce(
-    (total, observation) =>
-      total + (observation.usage === null ? 0 : (read(observation.usage) ?? 0)),
-    0,
-  );
+): number | null {
+  if (!fieldsEligible) return null;
+  let total = 0;
+  for (const { usage } of observations) {
+    if (usage === null) return null;
+    const value = read(usage);
+    if (!isNonNegativeInteger(value)) return null;
+    total += value;
+  }
+  return total;
 }
 
 function calculateOptionalRate(total: number | null, part: number | null): number | null {

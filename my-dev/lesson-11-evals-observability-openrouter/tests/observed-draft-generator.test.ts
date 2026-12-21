@@ -1,4 +1,7 @@
 import type OpenAI from "openai";
+import { contentReviewEvalDataset } from "../evals/observability-cases.js";
+import { ContentReviewEvalAdapter } from "../src/agent-adapter.js";
+import { evaluateCase } from "../src/evaluator.js";
 import { describe, expect, it, vi } from "vitest";
 import { isCompleteResponseUsage, summarizeModelObservations } from "../src/model-observation.js";
 import { OpenRouterDraftGenerator } from "../src/services/openrouter-draft-generator.js";
@@ -30,6 +33,57 @@ function completed() {
   };
 }
 describe("inherited OpenRouterDraftGenerator", () => {
+  it("оцінює чернетку й зберігає usage за null в input_tokens_details", async () => {
+    const evalCase = contentReviewEvalDataset.find(
+      (item) => item.id === "explicit-ukrainian-discount",
+    );
+    if (evalCase === undefined) throw new Error("EvalCase fixture не знайдено.");
+    const create = vi.fn().mockResolvedValue({
+      ...completed(),
+      usage: {
+        input_tokens: 120,
+        output_tokens: 20,
+        total_tokens: 140,
+        input_tokens_details: null,
+        cost: 0.00003,
+      },
+    });
+    const adapter = new ContentReviewEvalAdapter(
+      ({ configuration, onObservation }) =>
+        new OpenRouterDraftGenerator(
+          createObservedOpenRouterClient(
+            { responses: { create } } as unknown as OpenAI,
+            "agent",
+            onObservation,
+          ),
+          { modelName: configuration.model, maxOutputTokens: 200 },
+        ),
+    );
+    const result = await evaluateCase({
+      adapter,
+      configuration: { id: "test", model: "test-model" },
+      evalCase,
+    });
+    expect(result).toMatchObject({
+      status: "passed",
+      failures: [],
+      agentResult: { state: { outcome: "approved", attempts: 1, hasDiscount: true } },
+      modelObservations: [
+        {
+          providerReportedCostUsd: 0.00003,
+          usage: {
+            input_tokens: 120,
+            output_tokens: 20,
+            total_tokens: 140,
+            input_tokens_details: null,
+            provider_cost_usd: 0.00003,
+          },
+        },
+      ],
+    });
+    expect(create).toHaveBeenCalledOnce();
+  });
+
   it("надсилає Responses API запит із require_parameters і reasoning exclusion", async () => {
     const create = vi.fn().mockResolvedValue(completed());
     const generator = new OpenRouterDraftGenerator({ responses: { create } } as unknown as OpenAI, {

@@ -201,7 +201,7 @@ describe("OpenRouter pricing and cache-aware cost", () => {
       usage: {
         input_tokens: 1_000,
         output_tokens: 100,
-        total_tokens: 1_100,
+        total_tokens: null,
         input_tokens_details: { cached_tokens: 200 },
       },
     } satisfies ModelCallObservation;
@@ -241,6 +241,7 @@ describe("OpenRouter pricing and cache-aware cost", () => {
         }),
       ]);
       expect(log).toHaveBeenCalledWith(expect.stringContaining("cache-write=unavailable"));
+      expect(log).toHaveBeenCalledWith(expect.stringContaining("tokens=partial"));
     } finally {
       table.mockRestore();
       log.mockRestore();
@@ -305,5 +306,116 @@ describe("OpenRouter pricing and cache-aware cost", () => {
       table.mockRestore();
       log.mockRestore();
     }
+  });
+
+  it("зберігає відомі метрики без total_tokens і пропускає тарифну оцінку", () => {
+    const partial: ModelCallObservation = {
+      ...observation(),
+      usage: {
+        input_tokens: 120,
+        output_tokens: 20,
+        input_tokens_details: { cached_tokens: 20, cache_write_tokens: 30 },
+      },
+    };
+    const summary = summarizeModelObservations([partial], 1);
+    expect(summary.usage).toEqual({
+      inputTokens: 120,
+      outputTokens: 20,
+      totalTokens: null,
+      cachedTokens: 20,
+      cacheWriteTokens: 30,
+    });
+    expect(summary.usageComplete).toBe(false);
+    expect(summary.cacheHitRate).toBe(0.1667);
+    expect(summary.cacheWriteRate).toBe(0.25);
+    const cost = calculateObservationCost([partial], {
+      expectedModelCalls: 1,
+      mode: "live",
+      prices: TEST_MODEL_PRICES,
+    });
+    expect(cost.estimatedCostUsd).toBeNull();
+    expect(cost.unavailableReasons).toContain(`USAGE_INCOMPLETE:${partial.requestedModel}`);
+  });
+
+  it("вимагає кожне поле в кожному спостереженні та зберігає незалежні суми", () => {
+    const first: ModelCallObservation = {
+      ...observation(),
+      usage: {
+        input_tokens: 120,
+        output_tokens: 20,
+        total_tokens: 140,
+        input_tokens_details: { cached_tokens: 20, cache_write_tokens: 30 },
+      },
+    };
+    const second: ModelCallObservation = {
+      ...observation(),
+      usage: {
+        input_tokens: 80,
+        output_tokens: null,
+        total_tokens: null,
+        input_tokens_details: { cached_tokens: null, cache_write_tokens: 10 },
+      },
+    };
+    const summary = summarizeModelObservations([first, second], 2);
+    expect(summary.usage).toEqual({
+      inputTokens: 200,
+      outputTokens: null,
+      totalTokens: null,
+      cachedTokens: null,
+      cacheWriteTokens: 40,
+    });
+    expect(summary.cacheHitRate).toBeNull();
+    expect(summary.cacheWriteRate).toBe(0.2);
+    expect(summarizeModelObservations([first, second], 3).usage).toEqual({
+      inputTokens: null,
+      outputTokens: null,
+      totalTokens: null,
+      cachedTokens: null,
+      cacheWriteTokens: null,
+    });
+  });
+
+  it("зберігає вихідні токени без вхідних за input_tokens_details: null", () => {
+    const partial: ModelCallObservation = {
+      ...observation(),
+      usage: {
+        input_tokens: null,
+        output_tokens: 20,
+        total_tokens: null,
+        input_tokens_details: null,
+      },
+    };
+    const summary = summarizeModelObservations([partial], 1);
+    expect(summary.usage).toEqual({
+      inputTokens: null,
+      outputTokens: 20,
+      totalTokens: null,
+      cachedTokens: null,
+      cacheWriteTokens: null,
+    });
+    expect(summary.cacheHitRate).toBeNull();
+    expect(summary.cacheWriteRate).toBeNull();
+  });
+
+  it("зберігає нулі й пропускає розрахунок часток без кількості вхідних токенів", () => {
+    const partial: ModelCallObservation = {
+      ...observation(),
+      usage: {
+        output_tokens: 20,
+        input_tokens_details: { cached_tokens: 5, cache_write_tokens: 0 },
+      },
+    };
+    const summary = summarizeModelObservations([partial], 1);
+    expect(summary.usage.cachedTokens).toBe(5);
+    expect(summary.usage.cacheWriteTokens).toBe(0);
+    expect(summary.cacheHitRate).toBeNull();
+    expect(summary.cacheWriteRate).toBeNull();
+    expect(summarizeModelObservations([], 0).usage).toEqual({
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+      cachedTokens: 0,
+      cacheWriteTokens: 0,
+    });
   });
 });

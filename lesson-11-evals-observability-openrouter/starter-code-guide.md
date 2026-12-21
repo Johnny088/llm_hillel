@@ -38,6 +38,9 @@ TypeStart. Dataset із 12 cases, threshold 70% та offline fixtures не зм�
 2. Додати adapter до успадкованого service та перевірити start/resume без зовнішнього виклику моделі.
 3. Реалізувати graders і runtime-валідацію rubric-відповіді judge.
 4. Додати спостереження й зберігати відомі метрики незалежно. За 120 input і 20 cache-read токенів hit rate дорівнює `20 / 120`, навіть коли cache-write відсутній або `null`. В цьому випадку `cacheWriteTokens` має значення `unavailable`. Явний нуль є виміряним значенням. Cost estimate обчислювати лише за повного коректного usage, відомої моделі, повного тарифу й стандартного service tier. Provider-reported cost лишається окремим фактичним значенням.
+
+   В тестах пропустіть `total_tokens` і перевірте, що обидва лічильники та частки кешу збереглися. Потім передайте `input_tokens_details: null` через клієнт і перевірте, що коректна відповідь отримала `passed`.
+
 5. Запустити fast і main на одному dataset; перевірити, що звіт показує фактичні конфігурації та fingerprint.
 6. Виконати student completion gate і offline eval за командами в [README практики](README.md).
 

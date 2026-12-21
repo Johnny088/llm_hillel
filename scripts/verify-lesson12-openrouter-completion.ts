@@ -27,6 +27,9 @@ const canonicalTests = [
   "tests/security-live-contract.test.ts",
   "tests/security-catalog.test.ts",
 ] as const;
+const expectedCanonicalDeclarations = 26;
+// Дві таблиці it.each містять по два сценарії. Vitest запускає кожний рядок окремо.
+const expectedCanonicalTestCount = expectedCanonicalDeclarations + 2;
 const lessonDelta = new Set([
   "src/security.ts",
   "src/secure-content-review-agent.ts",
@@ -113,7 +116,13 @@ export async function inspectLesson12OpenRouterCandidate(candidateRoot: string):
   }
   for (const path of lessonDelta)
     if (!byPath.has(path)) failures.push(`missing required Lesson 12 implementation: ${path}`);
-  const expectedFiles = new Set(["README.md", ".course-state.json", ...foundation, ...lessonDelta]);
+  const expectedFiles = new Set([
+    "README.md",
+    "threat-model.md",
+    ".course-state.json",
+    ...foundation,
+    ...lessonDelta,
+  ]);
   for (const entry of files)
     if (!expectedFiles.has(entry.relativePath))
       failures.push(`unaccounted Lesson 12 candidate file: ${entry.relativePath}`);
@@ -180,16 +189,16 @@ export async function verifyLesson12Completion(candidateInput: string): Promise<
       await copyFile(source, destination);
     }
 
-    const canonicalTestCount = await countActiveTests(
+    const declarations = await countActiveTestDeclarations(
       canonicalTests.map((path) => ({
         absolutePath: resolve(repositoryRoot, lesson, "solution", path),
         relativePath: path,
         symlink: false,
       })),
     );
-    if (canonicalTestCount !== 16)
+    if (declarations !== expectedCanonicalDeclarations)
       throw new Error(
-        `Four source-rebound Lesson 12 tests must contain 16 active cases; found ${canonicalTestCount}.`,
+        `Four source-rebound Lesson 12 test files must contain ${expectedCanonicalDeclarations} active declarations; found ${declarations}.`,
       );
     candidatePassed = getCleanVitestPassCount(
       runCommand(
@@ -209,7 +218,7 @@ export async function verifyLesson12Completion(candidateInput: string): Promise<
         "Lesson 12 source-rebound canonical tests",
       ),
       "Lesson 12 source-rebound canonical tests",
-      16,
+      expectedCanonicalTestCount,
     );
 
     const inheritedCases = runInheritedEvals(fixtureCandidate, safeEnvironment);
@@ -264,7 +273,7 @@ export async function createFixturePackageBoundary(fixtureRepository: string): P
     "utf8",
   );
 }
-async function countActiveTests(entries: CandidateFile[]): Promise<number> {
+async function countActiveTestDeclarations(entries: CandidateFile[]): Promise<number> {
   let count = 0;
   for (const entry of entries) {
     if (entry.symlink) throw new Error(`Acceptance test is a symlink: ${entry.relativePath}`);

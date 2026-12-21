@@ -86,26 +86,20 @@ export function createObservedOpenRouterClient(
     }
     onRequest?.(redactOpenRouterRequest(request));
     const response = (await originalCreate(...args)) as unknown as {
-      model?: string;
+      model?: string | null;
       service_tier?: string | null;
-      usage?: Record<string, unknown> & {
-        input_tokens?: number;
-        output_tokens?: number;
-        total_tokens?: number;
-        input_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number };
-        cost?: number;
-      };
+      usage?: {
+        input_tokens?: number | null;
+        output_tokens?: number | null;
+        total_tokens?: number | null;
+        input_tokens_details?: {
+          cached_tokens?: number | null;
+          cache_write_tokens?: number | null;
+        } | null;
+        cost?: number | null;
+      } | null;
     };
-    const rawUsage = response.usage as
-      | (Record<string, unknown> & {
-          input_tokens?: number;
-          output_tokens?: number;
-          total_tokens?: number;
-          input_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number };
-          cost?: number;
-        })
-      | null
-      | undefined;
+    const rawUsage = response.usage;
     const providerCost =
       typeof rawUsage?.cost === "number" && Number.isFinite(rawUsage.cost) && rawUsage.cost >= 0
         ? rawUsage.cost
@@ -123,7 +117,7 @@ export function createObservedOpenRouterClient(
               output_tokens: rawUsage.output_tokens ?? null,
               total_tokens: rawUsage.total_tokens ?? null,
               input_tokens_details:
-                rawUsage.input_tokens_details === undefined
+                rawUsage.input_tokens_details == null
                   ? null
                   : {
                       cached_tokens: rawUsage.input_tokens_details.cached_tokens ?? null,
