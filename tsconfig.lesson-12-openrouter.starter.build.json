@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "sourceMap": true,
+    "rootDir": ".",
+    "outDir": "./dist/lesson-12-security-openrouter-starter"
+  },
+  "include": [
+    "lesson-12-security-openrouter/starter/src/**/*.ts",
+    "lesson-12-security-openrouter/starter/evals/**/*.ts",
+    "lesson-12-security-openrouter/starter/scripts/**/*.ts"
+  ],
+  "exclude": ["lesson-12-security-openrouter/starter/tests/**/*.ts"]
+}
