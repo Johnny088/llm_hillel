@@ -1,0 +1,20 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "sourceMap": true,
+    "rootDir": ".",
+    "outDir": "./dist/lesson-13-databases"
+  },
+  "include": [
+    "lesson-12-security/solution/src/security.ts",
+    "lesson-13-databases/solution/src/**/*.ts",
+    "lesson-13-databases/solution/evals/**/*.ts",
+    "lesson-13-databases/solution/scripts/**/*.ts"
+  ],
+  "exclude": [
+    "lesson-13-databases/solution/tests/**/*.ts",
+    "lesson-13-databases/solution/integration-tests/**/*.ts"
+  ]
+}

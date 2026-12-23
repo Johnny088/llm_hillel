@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "sourceMap": true,
+    "rootDir": ".",
+    "outDir": "./dist/lesson-13-databases-openrouter-starter"
+  },
+  "include": [
+    "lesson-13-databases-openrouter/starter/src/**/*.ts",
+    "lesson-13-databases-openrouter/starter/evals/**/*.ts"
+  ],
+  "exclude": ["lesson-13-databases-openrouter/starter/tests/**/*.ts"]
+}

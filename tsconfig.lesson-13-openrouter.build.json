@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "sourceMap": true,
+    "rootDir": ".",
+    "outDir": "./dist/lesson-13-databases-openrouter"
+  },
+  "include": [
+    "lesson-13-databases-openrouter/solution/src/**/*.ts",
+    "lesson-13-databases-openrouter/solution/evals/**/*.ts",
+    "lesson-13-databases-openrouter/solution/scripts/**/*.ts"
+  ],
+  "exclude": [
+    "lesson-13-databases-openrouter/solution/tests/**/*.ts",
+    "lesson-13-databases-openrouter/solution/integration-tests/**/*.ts"
+  ]
+}

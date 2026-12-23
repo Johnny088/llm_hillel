@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "sourceMap": true,
+    "rootDir": ".",
+    "outDir": "./dist/lesson-13-my-openrouter"
+  },
+  "include": ["my-dev/lesson-13-databases-openrouter/**/*.ts"]
+}
