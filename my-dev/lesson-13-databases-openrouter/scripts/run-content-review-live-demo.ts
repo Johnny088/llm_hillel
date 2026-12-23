@@ -54,7 +54,9 @@ export async function runLiveScenario(): Promise<{
   let runtime: Lesson10OpenRouterRuntime | undefined;
 
   try {
-    runtime = await createLesson10OpenRouterRuntime(environment);
+    runtime = await createLesson10OpenRouterRuntime(environment, {
+      durableAgentCheckpoints: true,
+    });
     const activeRuntime = runtime;
     const workflow = activeRuntime.dependencies.contentReview;
 

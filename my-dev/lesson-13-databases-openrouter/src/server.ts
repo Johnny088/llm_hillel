@@ -19,6 +19,7 @@ import {
   type Lesson08OpenRouterRuntimeOptions,
   type Lesson09OpenRouterRuntime,
   type Lesson10OpenRouterRuntime,
+  type Lesson10OpenRouterRuntimeOptions,
 } from "./runtime.js";
 import { loadAgentModelConfiguration } from "./config/agent-model.js";
 import { preparedIndex, PreparedIndexQueryEmbedder } from "../data/prepared-index.js";
@@ -222,13 +223,13 @@ export function startLesson09Server(
 
 type Lesson10RuntimeFactory = (
   environment: Lesson07OpenRouterEnvironment,
-  options?: Lesson08OpenRouterRuntimeOptions,
+  options?: Lesson10OpenRouterRuntimeOptions,
 ) => Promise<Lesson10OpenRouterRuntime>;
 
 export function startLesson10Server(
   environment: Lesson07OpenRouterEnvironment,
   createRuntime: Lesson10RuntimeFactory = createLesson10OpenRouterRuntime,
-  options: Lesson08OpenRouterRuntimeOptions = {},
+  options: Lesson10OpenRouterRuntimeOptions = {},
 ): Promise<Lesson10ServerHandle> {
   const agentModelConfiguration =
     options.agentModelConfiguration ??
@@ -266,6 +267,7 @@ async function main(): Promise<void> {
   const environment = loadEnvironment(process.env);
   const handle = await startLesson10Server(environment, createLesson10OpenRouterRuntime, {
     agentModelConfiguration: loadAgentModelConfiguration(process.env),
+    durableAgentCheckpoints: true,
     trace: (event) => {
       console.log(JSON.stringify(event));
     },

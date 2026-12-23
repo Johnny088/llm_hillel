@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import type { Pool } from "pg";
 import { OpenAIResponsesModel } from "@openai/agents";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -47,6 +48,13 @@ import { DEFAULT_OPENROUTER_MODEL } from "./config/openrouter.js";
 import type { Lesson10OpenRouterAppDependencies } from "./app.js";
 import { ContentReviewService } from "./services/content-review-graph.js";
 import { OpenRouterDraftGenerator } from "./services/openrouter-draft-generator.js";
+import { readLesson13DatabaseEnv } from "./catalog-database-env.js";
+import {
+  LESSON13_OPENROUTER_CHECKPOINT_SCHEMAS,
+  openOpenRouterRuntimeSaver,
+  OPENROUTER_AGENT_CHECKPOINT_SCHEMAS,
+} from "./agent-runtime.js";
+import type { BaseCheckpointSaver } from "@langchain/langgraph";
 
 export const REPORT_MODEL_SOURCE = "INHERITED_FROM_PREVIOUS_OPENROUTER" as const;
 
@@ -344,15 +352,32 @@ export interface Lesson10OpenRouterRuntime extends Omit<Lesson09OpenRouterRuntim
   dependencies: Lesson10OpenRouterAppDependencies;
 }
 
-export type Lesson10OpenRouterRuntimeOptions = Lesson08OpenRouterRuntimeOptions;
+export interface Lesson10OpenRouterRuntimeOptions extends Lesson08OpenRouterRuntimeOptions {
+  /** Actual API/live entrypoints opt in; unit and offline seams keep MemorySaver. */
+  durableAgentCheckpoints?: boolean;
+}
 
 export async function createLesson10OpenRouterRuntime(
   environment: Environment,
   options: Lesson10OpenRouterRuntimeOptions = {},
 ): Promise<Lesson10OpenRouterRuntime> {
-  const inheritedRuntime = await createLesson09OpenRouterRuntime(environment, options);
+  const { durableAgentCheckpoints = false, ...inheritedOptions } = options;
+  const inheritedRuntime = await createLesson09OpenRouterRuntime(environment, inheritedOptions);
+  let checkpointPool: Pool | undefined;
 
   try {
+    let checkpointer: BaseCheckpointSaver | undefined;
+    if (durableAgentCheckpoints) {
+      const database = readLesson13DatabaseEnv();
+      const persistence = await openOpenRouterRuntimeSaver(
+        database.LESSON13_OPENROUTER_AGENT_DATABASE_URL,
+        OPENROUTER_AGENT_CHECKPOINT_SCHEMAS.contentReview,
+        LESSON13_OPENROUTER_CHECKPOINT_SCHEMAS,
+      );
+      checkpointPool = persistence.pool;
+      checkpointer = persistence.checkpointer;
+    }
+
     const model = environment.OPENROUTER_MODEL ?? DEFAULT_OPENROUTER_MODEL;
     const contentReview = new ContentReviewService({
       generator: new OpenRouterDraftGenerator(inheritedRuntime.openai, {
@@ -360,16 +385,34 @@ export async function createLesson10OpenRouterRuntime(
         maxOutputTokens: environment.OPENROUTER_MAX_OUTPUT_TOKENS,
         reasoningEffort: environment.OPENROUTER_REASONING_EFFORT,
       }),
+      ...(checkpointer === undefined ? {} : { checkpointer }),
     });
 
     return {
       ...inheritedRuntime,
+      close: async () => {
+        const failures: unknown[] = [];
+        try {
+          await inheritedRuntime.close();
+        } catch (error: unknown) {
+          failures.push(error);
+        }
+        try {
+          await checkpointPool?.end();
+        } catch (error: unknown) {
+          failures.push(error);
+        }
+        if (failures.length > 0) {
+          throw new Error("Не вдалося коректно закрити Lesson 10 OpenRouter runtime.");
+        }
+      },
       dependencies: {
         ...inheritedRuntime.dependencies,
         contentReview,
       },
     };
   } catch (error) {
+    await checkpointPool?.end().catch(() => undefined);
     await inheritedRuntime.close();
     throw error;
   }
